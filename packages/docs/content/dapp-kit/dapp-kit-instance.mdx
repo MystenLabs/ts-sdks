@@ -84,6 +84,12 @@ This instance provides:
   wallet standard wallets.
 - **slushWalletConfig** (optional): Configuration for Slush wallet (set to `null` to disable the
   wallet)
+- **podsWalletConfig** (optional): Configuration for Pods, the multisig web wallet (set to `null` to
+  disable the wallet). Pods is listed by default. Its accounts are pods, which only support
+  `signAndExecuteTransaction`: the call resolves once the pod's signers approve the proposal and it
+  executes, so it can stay pending for days. A pod can't sign personal messages or sign a
+  transaction without executing it, so apps that need those, to sign users in for example, should
+  set `podsWalletConfig: null`
 
 ## Return value
 

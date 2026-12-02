@@ -291,6 +291,43 @@ importers:
         specifier: ^7.0.2
         version: 7.0.2
 
+  packages/dapp-kit/examples/react/pods-e2e:
+    dependencies:
+      '@mysten/dapp-kit-react':
+        specifier: workspace:^
+        version: link:../../../packages/dapp-kit-react
+      '@mysten/sui':
+        specifier: workspace:^
+        version: link:../../../../sui
+      '@nanostores/react':
+        specifier: ^1.0.0
+        version: 1.1.0(nanostores@1.4.2)(react@19.2.8)
+      react:
+        specifier: ^19.2.8
+        version: 19.2.8
+      react-dom:
+        specifier: ^19.2.8
+        version: 19.2.8(react@19.2.8)
+    devDependencies:
+      '@types/react':
+        specifier: ^19.2.18
+        version: 19.2.18
+      '@types/react-dom':
+        specifier: ^19.2.4
+        version: 19.2.4(@types/react@19.2.18)
+      '@vitejs/plugin-react':
+        specifier: ^6.0.5
+        version: 6.0.5(vite@8.2.4(@types/node@26.6.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.1))
+      globals:
+        specifier: ^17.11.0
+        version: 17.11.0
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vite:
+        specifier: ^8.2.4
+        version: 8.2.4(@types/node@26.6.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.1)
+
   packages/dapp-kit/examples/react/simple:
     dependencies:
       '@mysten/dapp-kit-react':
@@ -395,6 +432,9 @@ importers:
       '@lit/task':
         specifier: ^1.0.3
         version: 1.0.3
+      '@mysten/pods-wallet':
+        specifier: workspace:^
+        version: link:../../../pods-wallet
       '@mysten/slush-wallet':
         specifier: workspace:^
         version: link:../../../slush-wallet
@@ -560,6 +600,9 @@ importers:
       '@mysten/payment-kit':
         specifier: workspace:*
         version: link:../payment-kit
+      '@mysten/pods-wallet':
+        specifier: workspace:*
+        version: link:../pods-wallet
       '@mysten/seal':
         specifier: workspace:*
         version: link:../seal
@@ -957,6 +1000,34 @@ importers:
       '@mysten/codegen':
         specifier: workspace:^
         version: link:../codegen
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@26.6.5)(jsdom@30.0.1(@noble/hashes@2.4.0))(msw@2.15.0(@types/node@26.6.5)(typescript@7.0.2))(vite@8.2.4(@types/node@26.6.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.1))
+
+  packages/pods-wallet:
+    dependencies:
+      '@mysten/sui':
+        specifier: workspace:^
+        version: link:../sui
+      '@mysten/utils':
+        specifier: workspace:^
+        version: link:../utils
+      '@mysten/wallet-standard':
+        specifier: workspace:^
+        version: link:../wallet-standard
+      '@mysten/window-wallet-core':
+        specifier: workspace:^
+        version: link:../window-wallet-core
+      valibot:
+        specifier: ^1.4.2
+        version: 1.4.2(typescript@7.0.2)
+    devDependencies:
+      '@types/node':
+        specifier: ^26.2.0
+        version: 26.6.5
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
@@ -16328,13 +16399,13 @@ snapshots:
 
   '@types/docker-modem@3.0.6':
     dependencies:
-      '@types/node': 26.2.0
+      '@types/node': 26.6.5
       '@types/ssh2': 1.15.5
 
   '@types/dockerode@4.0.1':
     dependencies:
       '@types/docker-modem': 3.0.6
-      '@types/node': 26.2.0
+      '@types/node': 26.6.5
       '@types/ssh2': 1.15.5
 
   '@types/estree-jsx@1.0.5':
@@ -16374,7 +16445,6 @@ snapshots:
   '@types/node@26.6.5':
     dependencies:
       undici-types: 8.9.0
-    optional: true
 
   '@types/react-dom@19.2.4(@types/react@19.2.18)':
     dependencies:
@@ -16388,15 +16458,15 @@ snapshots:
 
   '@types/set-cookie-parser@2.4.10':
     dependencies:
-      '@types/node': 26.2.0
+      '@types/node': 26.6.5
 
   '@types/ssh2-streams@0.1.13':
     dependencies:
-      '@types/node': 26.2.0
+      '@types/node': 26.6.5
 
   '@types/ssh2@0.5.52':
     dependencies:
-      '@types/node': 26.2.0
+      '@types/node': 26.6.5
       '@types/ssh2-streams': 0.1.13
 
   '@types/ssh2@1.15.5':
@@ -16415,7 +16485,7 @@ snapshots:
 
   '@types/ws@8.18.2':
     dependencies:
-      '@types/node': 26.2.0
+      '@types/node': 26.6.5
 
   '@typescript/typescript-aix-ppc64@7.0.2':
     optional: true
@@ -20437,7 +20507,7 @@ snapshots:
       '@protobufjs/path': 1.1.2
       '@protobufjs/pool': 1.1.0
       '@protobufjs/utf8': 1.1.1
-      '@types/node': 26.2.0
+      '@types/node': 26.6.5
       long: 5.3.2
 
   proxy-compare@3.0.1: {}
@@ -21597,8 +21667,7 @@ snapshots:
 
   undici-types@8.3.0: {}
 
-  undici-types@8.9.0:
-    optional: true
+  undici-types@8.9.0: {}
 
   undici@8.12.3: {}
 

@@ -7,6 +7,8 @@ import { createMockAccount } from '../../mocks/mock-account.js';
 import type { MockWalletOptions } from '../../mocks/mock-wallet.js';
 import {
 	StandardConnect,
+	SuiSignAndExecuteTransaction,
+	SuiSignAndExecuteTransactionBlock,
 	SuiSignTransaction,
 	SuiSignTransactionBlock,
 } from '@mysten/wallet-standard';
@@ -67,7 +69,7 @@ describe('[Unit] $compatibleWallets', () => {
 		const additionalWallet = {
 			name: 'Additional Mock Wallet 1',
 			accounts: [createMockAccount({ chains: ['sui:testnet', 'sui:localnet'] })],
-			skippedFeatures: [SuiSignTransaction, SuiSignTransactionBlock],
+			skippedFeatures: [SuiSignTransaction, SuiSignTransactionBlock, SuiSignAndExecuteTransaction],
 		} satisfies MockWalletOptions;
 
 		const { stores, uiWallets } = setDefaultUnitTestEnvWithUnmockedStores({
@@ -80,6 +82,31 @@ describe('[Unit] $compatibleWallets', () => {
 			excludeUiWalletsByName(compatibleWallets, additionalWallet),
 		);
 	});
+
+	test.each([
+		[SuiSignAndExecuteTransaction, { version: '2.0.0', signAndExecuteTransaction: () => {} }],
+		[
+			SuiSignAndExecuteTransactionBlock,
+			{ version: '1.0.0', signAndExecuteTransactionBlock: () => {} },
+		],
+	])(
+		'Wallets that can only sign and execute, like multisig wallets, are compatible (%s)',
+		(feature, implementation) => {
+			const { stores, uiWallets } = setDefaultUnitTestEnvWithUnmockedStores({
+				additionalWallets: [
+					{
+						name: 'Execute-only Wallet',
+						accounts: [createMockAccount({ chains: ['sui:testnet', 'sui:localnet'] })],
+						addedFeatures: { [feature]: implementation },
+						skippedFeatures: [SuiSignTransaction, SuiSignTransactionBlock],
+					},
+				],
+			});
+			stores.$registeredWallets.set(uiWallets);
+
+			expect(stores.$compatibleWallets.get()).toStrictEqual(uiWallets);
+		},
+	);
 
 	test('No wallets registered', () => {
 		const { stores } = setDefaultUnitTestEnvWithUnmockedStores();
