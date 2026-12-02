@@ -45,6 +45,7 @@ describe('[Integration] disconnectWallet action', () => {
 				},
 			],
 			slushWalletConfig: null,
+			podsWalletConfig: null,
 		});
 		uiWallets = dAppKit.stores.$wallets.get();
 	});

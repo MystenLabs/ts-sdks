@@ -54,6 +54,7 @@ describe('[Integration] autoConnectWallet initializer', () => {
 			storage,
 			storageKey,
 			slushWalletConfig: null,
+			podsWalletConfig: null,
 			walletInitializers,
 		});
 	}
