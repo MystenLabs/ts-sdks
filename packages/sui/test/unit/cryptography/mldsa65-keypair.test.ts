@@ -1,10 +1,14 @@
 // Copyright (c) Mysten Labs, Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-import { fromHex } from '@mysten/bcs';
+import { bcs, fromHex, toHex } from '@mysten/bcs';
+import { blake2b } from '@noble/hashes/blake2.js';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import { describe, expect, it } from 'vitest';
 
 import { parseSerializedSignature } from '../../../src/cryptography/index.js';
+import { messageWithIntent } from '../../../src/cryptography/intent.js';
 import { decodeSuiPrivateKey } from '../../../src/cryptography/keypair.js';
 import { mnemonicToSeed, mnemonicToSeedHex } from '../../../src/cryptography/mnemonics.js';
 import {
@@ -141,6 +145,28 @@ describe('mldsa65-keypair', () => {
 			offline: true,
 		});
 		expect(recovered.toSuiAddress()).toEqual(vector.address);
+	});
+
+	it('signs byte for byte like the Rust signer', () => {
+		// Signing is hedged, so its output cannot be pinned. With zero randomness ML-DSA-65
+		// signing is deterministic, and this pins noble's signing itself: Sui's Rust signer
+		// (mysten-mldsa-native-rs 0.2.0) and OpenSSL 4.0 both produce this signature for the
+		// seed and personal message of the vector, over the digest `signPersonalMessage` signs.
+		const { publicKey, secretKey } = ml_dsa65.keygen(fromHex(vector.seed));
+		expect(publicKey).toEqual(
+			MLDSA65Keypair.fromSeed(fromHex(vector.seed)).getPublicKey().toRawBytes(),
+		);
+
+		const message = bcs
+			.byteVector()
+			.serialize(new TextEncoder().encode(vector.personalMessage))
+			.toBytes();
+		const digest = blake2b(messageWithIntent('PersonalMessage', message), { dkLen: 32 });
+		const signature = ml_dsa65.sign(digest, secretKey, { extraEntropy: false });
+
+		expect(toHex(sha256(signature))).toEqual(
+			'f9f8849d8857736c32f1ce3da5b09a303209ab17517185114bbd97a65cd05efb',
+		);
 	});
 
 	it('derives keypairs from mnemonics at the default path', () => {

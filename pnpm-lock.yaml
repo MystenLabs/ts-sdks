@@ -1179,7 +1179,7 @@ importers:
         specifier: ^2.3.0
         version: 2.4.0
       '@noble/post-quantum':
-        specifier: ^0.7.1
+        specifier: 0.7.1
         version: 0.7.1
       '@protobuf-ts/grpcweb-transport':
         specifier: ~2.11.1
