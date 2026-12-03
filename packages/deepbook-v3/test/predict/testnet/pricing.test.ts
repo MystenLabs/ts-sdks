@@ -64,7 +64,7 @@ describe('client-side pricer parity (testnet)', () => {
 		const now = Date.now();
 		const MIN_REMAINING_MS = 20 * 60 * 1000;
 		for (const mk of markets) {
-			const desc = { underlying: 'BTC', expiryMs: mk.expiryMs } as const;
+			const desc = { underlying: mk.underlying!, expiryMs: mk.expiryMs } as const;
 
 			let pricer: Awaited<ReturnType<typeof predict.read.pricer>>;
 			try {
