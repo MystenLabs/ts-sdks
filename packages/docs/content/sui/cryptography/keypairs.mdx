@@ -74,6 +74,9 @@ const restored = MLDSA65Keypair.fromSecretKey(keypair.getSecretKey());
 const derived = MLDSA65Keypair.deriveKeypair(mnemonic);
 ```
 
+Do not use an ML-DSA-65 key that controls a Sui address to sign for another protocol. Sui signs with
+an empty FIPS 204 context string, so a signature the key makes elsewhere could be valid on Sui.
+
 ## Creating a key pair
 
 To create a random key pair (which identifies a Sui address), instantiate a new `Keypair` class. To
