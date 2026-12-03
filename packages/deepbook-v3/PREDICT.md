@@ -49,9 +49,15 @@ const withdrawTx = client.predict.tx.withdraw(myAddress, 100); // $100
 // price is set only once the window opens, so a market listed ahead of its window has
 // `referencePrice: null`, and `strike: 'reference'` throws for it until then.
 const markets = await client.predict.read.markets();
-// -> [{ id, expiryMs, tickSize, admissionTickSize, mintPaused, referencePrice }, ...]
+// -> [{ id, expiryMs, tickSize, admissionTickSize, mintPaused, referencePrice, underlying,
+//       propbookUnderlyingId }, ...]
+// Underlyings (BTC, ETH) share expiries, so pick by `underlying` as well as by expiry.
 const tradeable = markets.filter(
-	(m) => Number(m.expiryMs) > Date.now() + 30_000 && !m.mintPaused && m.referencePrice != null,
+	(m) =>
+		m.underlying === 'BTC' &&
+		Number(m.expiryMs) > Date.now() + 30_000 &&
+		!m.mintPaused &&
+		m.referencePrice != null,
 );
 const expiryMs = tradeable[0].expiryMs;
 
@@ -429,11 +435,12 @@ anchor with `strike: "reference"`:
 
 ```ts
 const markets = await client.predict.read.markets();
-// each market: "BTC above $<referencePrice>?  ↑ / ↓"
+// each market: "<underlying> above $<referencePrice>?  ↑ / ↓"
+const m = markets[0];
 
 const tx = await client.predict.tx.mint(
 	myAddress,
-	{ underlying: 'BTC', expiryMs: markets[0].expiryMs, strike: 'reference', side: 'up' },
+	{ underlying: m.underlying!, expiryMs: m.expiryMs, strike: 'reference', side: 'up' },
 	{ quantity: 25, maxCost: 15 },
 );
 ```

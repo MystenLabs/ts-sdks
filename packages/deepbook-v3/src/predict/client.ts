@@ -271,6 +271,14 @@ export interface ActiveMarket {
 	mintPaused: boolean;
 	/** The window's anchor strike in USD, or null until the keeper seeds it. */
 	referencePrice: number | null;
+	/**
+	 * The config's symbol for the market's underlying (`'BTC'`, `'ETH'`), to pass as a
+	 * descriptor's `underlying`. Several underlyings share the same expiries, so pick markets by
+	 * this, never by expiry alone. Null when this client's config does not list the underlying.
+	 */
+	underlying: string | null;
+	/** The Propbook underlying id the market prices, as recorded on chain. */
+	propbookUnderlyingId: number;
 }
 
 /** A resolved live market: its on-chain state summary for the caller. */
@@ -798,6 +806,14 @@ export class PredictClient {
 		const u = this.cfg.underlyings[underlying];
 		if (!u) throw new PredictInputError(`unknown underlying: ${underlying}`);
 		return u;
+	}
+
+	// The config symbol for an on-chain Propbook underlying id, or null if the config lacks it.
+	#symbolOf(propbookUnderlyingId: number): string | null {
+		for (const [symbol, u] of Object.entries(this.cfg.underlyings)) {
+			if (u.propbookUnderlyingId === propbookUnderlyingId) return symbol;
+		}
+		return null;
 	}
 
 	// The oracle feed ids for a symbol; throws a typed error on an unknown symbol.
@@ -2207,6 +2223,8 @@ export class PredictClient {
 				admissionTickSize: fromRaw(states[i].admissionTickSizeRaw, 9),
 				mintPaused: states[i].mintPaused,
 				referencePrice: PredictClient.#referencePriceOf(states[i]),
+				underlying: this.#symbolOf(states[i].propbookUnderlyingId),
+				propbookUnderlyingId: states[i].propbookUnderlyingId,
 			}));
 		},
 

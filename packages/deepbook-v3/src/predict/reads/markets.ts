@@ -13,7 +13,13 @@ import * as pricing from '../../contracts/deepbook_predict/pricing.js';
 import * as rangeCodec from '../../contracts/deepbook_predict/range_codec.js';
 import * as registry from '../../contracts/deepbook_predict/registry.js';
 import { inspectReturns, type ReadClient } from './inspect.js';
-import { parseOptionalId, parseOptionalU64, parseU64LE, parseVectorOfIds } from './parse.js';
+import {
+	parseOptionalId,
+	parseOptionalU64,
+	parseU32LE,
+	parseU64LE,
+	parseVectorOfIds,
+} from './parse.js';
 
 // On-chain ids of the pool's active (live, not-yet-settled) expiry markets.
 // `plp::active_expiry_markets(vault)` — see packages/predict/sources/plp/plp.move:179.
@@ -65,19 +71,23 @@ export interface MarketState {
 	 * the keeper has not seeded it. Reference PRICE raw = tick * tickSizeRaw.
 	 */
 	referenceTickRaw: bigint | null;
+	/** The Propbook underlying the market prices (BTC is 1, ETH is 2 on Testnet). */
+	propbookUnderlyingId: number;
 }
 
 // The per-market state getters, in fixed order. `expiry_market::{expiry,
 // tick_size, mint_paused, reference_tick}` — see
 // packages/predict/sources/expiry_market.move:{101,177,259,187}. reference_tick
-// returns Option (no abort risk). settlement is read separately via
-// `settlementPrice` (its own non-batched getter below).
+// returns Option (no abort risk). `propbook_underlying_id` is last so the earlier
+// indices never move. settlement is read separately via `settlementPrice` (its own
+// non-batched getter below).
 const STATE_FNS = [
 	expiryMarket.expiry,
 	expiryMarket.tickSize,
 	expiryMarket.admissionTickSize,
 	expiryMarket.mintPaused,
 	expiryMarket.referenceTick,
+	expiryMarket.propbookUnderlyingId,
 ] as const;
 
 function parseStateAt(cmds: Uint8Array[][], base: number): MarketState {
@@ -87,6 +97,7 @@ function parseStateAt(cmds: Uint8Array[][], base: number): MarketState {
 		admissionTickSizeRaw: parseU64LE(cmds[base + 2][0]),
 		mintPaused: (cmds[base + 3][0][0] ?? 0) !== 0, // BCS bool: 1 byte
 		referenceTickRaw: parseOptionalU64(cmds[base + 4][0]),
+		propbookUnderlyingId: parseU32LE(cmds[base + 5][0]),
 	};
 }
 

@@ -434,6 +434,8 @@ function returnsFor(fn: string, s: QueueScenario, tx: Transaction, cmdIdx: numbe
 			return [u64(s.tickSizeRaw)];
 		case 'reference_tick':
 			return [optU64(10_500_000n)];
+		case 'propbook_underlying_id':
+			return [bcs.u32().serialize(1).toBytes()]; // BTC
 		case 'expiry_market_id':
 			return [
 				bcs

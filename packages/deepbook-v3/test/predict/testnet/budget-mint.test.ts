@@ -55,11 +55,14 @@ test.skipIf(!owner).each(['owner', 'session'] as const)(
 		// Fail explicitly if this live fixture starts needing an evolving payout-tree/EWMA snapshot.
 		expect(policy.inventory_impact_max_rate).toBe(0n);
 		expect(protocol.ewma_config.enabled).toBe(false);
-		const price = await pc.read.pricer({ underlying: 'BTC', expiryMs: market.expiryMs });
+		const price = await pc.read.pricer({
+			underlying: market.underlying!,
+			expiryMs: market.expiryMs,
+		});
 		const strike = Math.round(price.forward / market.admissionTickSize) * market.admissionTickSize;
 		const lowerTick = BigInt(Math.round(strike / market.tickSize));
 		const wrapperId = pc.wrapperIdFor(owner!);
-		const feeds = pc.cfg.underlyings.BTC;
+		const feeds = pc.cfg.underlyings[market.underlying!];
 
 		// Each simulation funds the account only inside itself, so a wallet-funded fixture need
 		// not keep a Predict balance between test runs. `retiredMint` appends the immediate budget

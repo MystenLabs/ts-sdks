@@ -275,6 +275,17 @@ pnpm --filter @mysten/deepbook-v3 sync-deployment
   `packages.predictOrdersCurrentVersion`), so a network still on older call targets keeps an
   accurate `'retired'` guard. Move those pins whenever the network's call targets move.
 
+### Predict underlyings
+
+- Testnet lists BTC (Propbook underlying 1) and ETH (2). The deployment record only carries the
+  underlyings registered at deploy time (deepbookv3's deploy tooling validates BTC alone), so ETH is
+  pinned in `src/predict/config/testnet.ts` next to the record's entries, like the order desk ids.
+  Add a later underlying the same way, with its Pyth feed and Block Scholes store ids.
+- Underlyings share expiries, so an expiry alone does not name a market. `read.markets()` reports
+  each market's `underlying` (config symbol, or null when the config lacks it) and
+  `propbookUnderlyingId`, read with `expiry_market::propbook_underlying_id` as the last command of
+  each market's state batch. Live tests must use the market's own underlying, never a fixed `'BTC'`.
+
 ### Account call target vs. identity (`InvalidLinkage`)
 
 - Sui rejects a PTB whose explicit call target is older than a version another package in the PTB
@@ -514,3 +525,5 @@ Track significant updates to this file:
   `deepbook_predict_math` (DBU-885)
 - **2026-11**: Version 5 rehearsal ids, Mainnet-numbered version mirrors, and the account call
   target vs. identity split (`InvalidLinkage`)
+- **2026-12**: ETH as a second Testnet underlying, and `read.markets()` reporting each market's
+  underlying (DBU-1328)

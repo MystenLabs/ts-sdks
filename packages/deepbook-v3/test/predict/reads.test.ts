@@ -158,13 +158,14 @@ describe('markets reads', () => {
 		expect(await expiryMarketId(client, config, BTC, 1n)).toBeNull();
 	});
 
-	test('marketState: one PTB with 5 reads, dispatched per command index', async () => {
+	test('marketState: one PTB with 6 reads, dispatched per command index', async () => {
 		const { client, captured } = mockClient([
 			[bcs.u64().serialize(1_700_000_000_000n).toBytes()], // expiry
 			[bcs.u64().serialize(10_000_000n).toBytes()], // tick_size
 			[bcs.u64().serialize(1_000_000_000n).toBytes()], // admission_tick_size ($1)
 			[bcs.bool().serialize(true).toBytes()], // mint_paused
 			[bcs.option(bcs.u64()).serialize(10_500_000n).toBytes()], // reference_tick
+			[bcs.u32().serialize(1).toBytes()], // propbook_underlying_id
 		]);
 		const s = await marketState(client, config, '0xdeadbeef');
 		expect(targets(captured.tx!)).toEqual([
@@ -173,6 +174,7 @@ describe('markets reads', () => {
 			`${cfg.packages.predict}::expiry_market::admission_tick_size`,
 			`${cfg.packages.predict}::expiry_market::mint_paused`,
 			`${cfg.packages.predict}::expiry_market::reference_tick`,
+			`${cfg.packages.predict}::expiry_market::propbook_underlying_id`,
 		]);
 		expect(s).toEqual({
 			expiryMs: 1_700_000_000_000n,
@@ -180,6 +182,7 @@ describe('markets reads', () => {
 			admissionTickSizeRaw: 1_000_000_000n,
 			mintPaused: true,
 			referenceTickRaw: 10_500_000n,
+			propbookUnderlyingId: 1,
 		});
 	});
 
@@ -249,14 +252,16 @@ describe('markets reads', () => {
 			[bcs.u64().serialize(100_000_000n).toBytes()], // m0 admission tick
 			[bcs.bool().serialize(false).toBytes()], // m0 paused
 			[bcs.option(bcs.u64()).serialize(7n).toBytes()], // m0 reference
+			[bcs.u32().serialize(1).toBytes()], // m0 underlying (BTC)
 			[bcs.u64().serialize(2_000n).toBytes()], // m1 expiry
 			[bcs.u64().serialize(20_000_000n).toBytes()], // m1 tick
 			[bcs.u64().serialize(200_000_000n).toBytes()], // m1 admission tick
 			[bcs.bool().serialize(true).toBytes()], // m1 paused
 			[bcs.option(bcs.u64()).serialize(null).toBytes()], // m1 reference (unset)
+			[bcs.u32().serialize(2).toBytes()], // m1 underlying (ETH)
 		]);
 		const states = await marketStates(client, config, [ADDR_A, ADDR_B]);
-		expect(targets(captured.tx!).length).toBe(10);
+		expect(targets(captured.tx!).length).toBe(12);
 		expect(states).toEqual([
 			{
 				expiryMs: 1_000n,
@@ -264,6 +269,7 @@ describe('markets reads', () => {
 				admissionTickSizeRaw: 100_000_000n,
 				mintPaused: false,
 				referenceTickRaw: 7n,
+				propbookUnderlyingId: 1,
 			},
 			{
 				expiryMs: 2_000n,
@@ -271,6 +277,7 @@ describe('markets reads', () => {
 				admissionTickSizeRaw: 200_000_000n,
 				mintPaused: true,
 				referenceTickRaw: null,
+				propbookUnderlyingId: 2,
 			},
 		]);
 	});

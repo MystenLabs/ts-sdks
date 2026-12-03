@@ -12,6 +12,11 @@ export function parseU64LE(bytes: Uint8Array): bigint {
 	return BigInt(bcs.u64().parse(bytes));
 }
 
+// BCS u32 → number (a u32 always fits).
+export function parseU32LE(bytes: Uint8Array): number {
+	return bcs.u32().parse(bytes);
+}
+
 // BCS vector<ID> / vector<address> → full-length 0x lowercase ids
 // (`bcs.Address` already yields normalized ids).
 export function parseVectorOfIds(bytes: Uint8Array): string[] {

@@ -143,6 +143,8 @@ describe('testnet smoke (live deployment)', () => {
 			expect(m.expiryMs > 0n).toBe(true);
 			expect(m.tickSize).toBeGreaterThan(0);
 			expect(typeof m.mintPaused).toBe('boolean');
+			// Every registered underlying with live markets must be in the SDK's Testnet config.
+			expect(m.underlying, `underlying ${m.propbookUnderlyingId} is not configured`).not.toBeNull();
 			// Option parse validated live: unset → null, seeded → a positive USD price.
 			if (m.referencePrice !== null) expect(m.referencePrice).toBeGreaterThan(0);
 		}
@@ -158,17 +160,22 @@ describe('testnet smoke (live deployment)', () => {
 		expect(Number.isInteger(pool.withdrawRequestsPending)).toBe(true);
 	});
 
-	test('registry maps (BTC, expiry) → the listed market id', async () => {
+	test('registry maps (underlying, expiry) → the listed market id', async () => {
 		if (liveMarkets.length === 0) return; // no live expiry right now — skip
 		const m = liveMarkets[0];
-		// BTC is the only registered underlying on testnet, so the registry must map
-		// (BTC, this expiry) back to this exact market object. This resolution is
-		// pricer-free, so it holds regardless of oracle liveness.
-		expect(await expiryMarketId(client, config, cfg.underlyings.BTC, m.expiryMs)).toBe(m.id);
+		// Underlyings share expiries, so the registry must map (this market's underlying, this
+		// expiry) back to this exact market object. This resolution is pricer-free, so it holds
+		// regardless of oracle liveness.
+		expect(await expiryMarketId(client, config, cfg.underlyings[m.underlying!], m.expiryMs)).toBe(
+			m.id,
+		);
 		// The full facade summary additionally computes NAV via the live pricer; assert
 		// it when the oracle is fresh, tolerate a stale-oracle abort otherwise.
 		try {
-			const summary = await predict.read.market({ underlying: 'BTC', expiryMs: m.expiryMs });
+			const summary = await predict.read.market({
+				underlying: m.underlying!,
+				expiryMs: m.expiryMs,
+			});
 			expect(summary?.id).toBe(m.id);
 			expect(summary!.nav).toBeGreaterThanOrEqual(0);
 			expect(summary!.tickSize).toBe(m.tickSize);
@@ -189,7 +196,7 @@ describe('testnet smoke (live deployment)', () => {
 				lowerTick: 1_000n,
 				higherTick: 1_001n,
 				quantityRaw: 1_000_000n, // $1 payout, 100 lots
-				...predictFeeds(),
+				...predictFeeds(liveMarkets[0].underlying!),
 			}),
 		);
 		shareWrapper(tx, wrapper);
@@ -205,7 +212,7 @@ describe('testnet smoke (live deployment)', () => {
 				wrapperId: wrapper,
 				orderId: 1n, // no such order for a fresh account — semantic abort expected
 				closeQuantityRaw: 10_000n,
-				...predictFeeds(),
+				...predictFeeds(liveMarkets[0].underlying!),
 			}),
 		);
 		shareWrapper(tx, wrapper);
@@ -219,7 +226,11 @@ describe('testnet smoke (live deployment)', () => {
 		// the assertion is on plumbing + probability domain, not on moneyness.
 		const strike = m.tickSize * 1_000;
 		try {
-			const p = await predict.read.price({ underlying: 'BTC', expiryMs: m.expiryMs, strike });
+			const p = await predict.read.price({
+				underlying: m.underlying!,
+				expiryMs: m.expiryMs,
+				strike,
+			});
 			expect(p.up).toBeGreaterThanOrEqual(0);
 			expect(p.up).toBeLessThanOrEqual(1);
 			expect(p.down).toBeGreaterThanOrEqual(0);
@@ -251,7 +262,7 @@ describe('testnet smoke (live deployment)', () => {
 		await expect(
 			predict.read.quoteMint(
 				SMOKE_SENDER,
-				{ underlying: 'BTC', expiryMs: m.expiryMs, strike, side: 'up' },
+				{ underlying: m.underlying!, expiryMs: m.expiryMs, strike, side: 'up' },
 				{ quantity: 1 },
 			),
 		).rejects.toThrow(/Object|Move abort|aborted|not found|no market/i);
@@ -301,8 +312,8 @@ describe('testnet smoke (live deployment)', () => {
 	});
 });
 
-function predictFeeds() {
-	const u = cfg.underlyings.BTC;
+function predictFeeds(underlying: string) {
+	const u = cfg.underlyings[underlying];
 	return {
 		pythFeed: u.pythFeed,
 		blockScholesValueStore: u.blockScholesValueStore,

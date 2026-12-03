@@ -106,7 +106,11 @@ const REDEEMED_EVENT = {
 // A mock ReadClient that dispatches canned return values by the first command's
 // move-call function, and counts how many times each function was simulated.
 function mockClient(
-	overrides: { admissionTickSizeRaw?: bigint; settlementPriceRaw?: bigint | null } = {},
+	overrides: {
+		admissionTickSizeRaw?: bigint;
+		settlementPriceRaw?: bigint | null;
+		propbookUnderlyingId?: number;
+	} = {},
 ) {
 	const counts: Record<string, number> = {};
 	const client = {
@@ -142,7 +146,7 @@ function mockClient(
 					results = [[bcs.option(bcs.Address).serialize(MARKET_ID).toBytes()]];
 				} else if (fn === 'expiry') {
 					// marketState PTB: expiry, tick_size, admission_tick_size, mint_paused,
-					// reference_tick. admission_tick_size is $0.01 here so existing fixtures'
+					// reference_tick, propbook_underlying_id. admission_tick_size is $0.01 here so existing fixtures'
 					// strikes stay admitted; the admission-grid rejection has its own test.
 					results = [
 						[bcs.u64().serialize(BigInt(EXPIRY)).toBytes()],
@@ -155,6 +159,12 @@ function mockClient(
 						],
 						[bcs.bool().serialize(false).toBytes()],
 						[bcs.option(bcs.u64()).serialize(10_500_000n).toBytes()],
+						[
+							bcs
+								.u32()
+								.serialize(overrides.propbookUnderlyingId ?? 1)
+								.toBytes(),
+						],
 					];
 				} else if (fn === 'settlement_price') {
 					// An unsettled market's getter aborts in std::option, which the read maps to null.
@@ -525,8 +535,29 @@ describe('tx.mint (market resolution + unit conversion)', () => {
 				admissionTickSize: 0.01,
 				mintPaused: false,
 				referencePrice: 105_000, // tick 10_500_000 × $0.01
+				underlying: 'BTC',
+				propbookUnderlyingId: 1,
 			},
 		]);
+	});
+
+	test('read.markets names each market by its on-chain underlying', async () => {
+		// Underlyings share expiries, so the listing must say which one each market prices.
+		const eth = new PredictClient({
+			network: 'testnet',
+			client: mockClient({ propbookUnderlyingId: 2 }).client,
+		});
+		const [m] = await eth.read.markets();
+		expect(m.underlying).toBe('ETH');
+		expect(m.propbookUnderlyingId).toBe(2);
+		// An underlying the client's config does not list is reported by id alone.
+		const unknown = new PredictClient({
+			network: 'testnet',
+			client: mockClient({ propbookUnderlyingId: 99 }).client,
+		});
+		const [u] = await unknown.read.markets();
+		expect(u.underlying).toBeNull();
+		expect(u.propbookUnderlyingId).toBe(99);
 	});
 
 	test('mint at the reference strike uses the on-chain reference tick directly', async () => {
