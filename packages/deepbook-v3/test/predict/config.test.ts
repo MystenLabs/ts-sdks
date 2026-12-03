@@ -123,6 +123,27 @@ test('BTC underlying is present and well-formed', () => {
 	expect(btc.blockScholesSviStore).toMatch(ID_RE);
 });
 
+test('ETH underlying is underlying 2 with its own oracle objects', () => {
+	const { BTC: btc, ETH: eth } = TESTNET_CONFIG.underlyings;
+	expect(eth.symbol).toBe('ETH');
+	expect(eth.propbookUnderlyingId).toBe(2);
+	expect(eth.pythFeed).toBe('0x0fecc87531e32a221c8c7f7876661374918de0fd0eca610f1ca996246537bca4');
+	expect(eth.blockScholesValueStore).toBe(
+		'0x0bdf3bde174059bbfc8c3f182d4313e801f4d4c63c0cde85aac5e00a56d6d0ba',
+	);
+	expect(eth.blockScholesSviStore).toBe(
+		'0x4caa9167f0d4e7fe1053bfbf8aca791edea8bfabafbaaab75824054910cdb31c',
+	);
+	// Each underlying prices off its own feed and stores.
+	expect(new Set([btc.pythFeed, eth.pythFeed]).size).toBe(2);
+	expect(new Set([btc.blockScholesSviStore, eth.blockScholesSviStore]).size).toBe(2);
+	expect(Object.isFrozen(TESTNET_CONFIG.underlyings)).toBe(true);
+});
+
+test('Mainnet lists only BTC until ETH is registered there', () => {
+	expect(Object.keys(MAINNET_CONFIG.underlyings)).toEqual(['BTC']);
+});
+
 test('getConfig returns the testnet config', () => {
 	expect(getConfig('testnet')).toBe(TESTNET_CONFIG);
 });

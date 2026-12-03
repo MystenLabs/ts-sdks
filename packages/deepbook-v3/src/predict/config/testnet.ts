@@ -40,6 +40,19 @@ export const TESTNET_CONFIG: PredictConfig = Object.freeze({
 	quoteCoinType: TESTNET_PREDICT.quoteCoinType,
 	coinTypes: TESTNET_PREDICT.coinTypes,
 	units: TESTNET_PREDICT.units,
-	underlyings: TESTNET_PREDICT.underlyings,
+	underlyings: Object.freeze({
+		...TESTNET_PREDICT.underlyings,
+		// ETH was registered after the initial deployment, so it is in no deployment record.
+		// Propbook underlying 2 reads Pyth Lazer feed 2 and Block Scholes base asset ETH. Its feed
+		// and stores were created in tx CBy1BFtgZntcroXAfgKb7QdxDcZ1bju4ouutQgc8VBDC and
+		// registered with Predict in tx L3YmC9iViAqBa77Py9pnF2oTZqCvuw5dXfbyWA7SJKi.
+		ETH: Object.freeze({
+			symbol: 'ETH',
+			propbookUnderlyingId: 2,
+			pythFeed: '0x0fecc87531e32a221c8c7f7876661374918de0fd0eca610f1ca996246537bca4',
+			blockScholesValueStore: '0x0bdf3bde174059bbfc8c3f182d4313e801f4d4c63c0cde85aac5e00a56d6d0ba',
+			blockScholesSviStore: '0x4caa9167f0d4e7fe1053bfbf8aca791edea8bfabafbaaab75824054910cdb31c',
+		}),
+	}),
 	oracle: TESTNET_PREDICT.oracle,
 });
