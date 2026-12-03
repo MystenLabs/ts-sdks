@@ -33,6 +33,11 @@ export interface MLDSA65KeypairData {
 
 /**
  * An ML-DSA-65 (FIPS 204) Keypair used for signing transactions.
+ *
+ * Like the other schemes, it signs the Blake2b-256 digest of the intent message, and the
+ * FIPS 204 context string is empty: the intent is what separates Sui's domains. A key used
+ * for Sui must therefore not sign for any other protocol, since a signature it makes there
+ * could be valid on Sui.
  */
 export class MLDSA65Keypair extends Keypair {
 	private keypair: MLDSA65KeypairData;
