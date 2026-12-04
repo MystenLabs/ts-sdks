@@ -1,5 +1,12 @@
 # @mysten/create-dapp
 
+## 0.7.50
+
+### Patch Changes
+
+- Updated dependencies [6522e9c]
+  - @mysten/sui@3.1.0
+
 ## 0.7.49
 
 ## 0.7.48
