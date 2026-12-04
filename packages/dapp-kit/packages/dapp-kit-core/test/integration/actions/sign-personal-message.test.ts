@@ -64,6 +64,7 @@ describe('[Integration] signPersonalMessage action', () => {
 				},
 			],
 			slushWalletConfig: null,
+			podsWalletConfig: null,
 		});
 		return dAppKit.stores.$wallets.get();
 	}

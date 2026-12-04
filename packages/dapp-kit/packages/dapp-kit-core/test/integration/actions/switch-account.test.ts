@@ -47,6 +47,7 @@ describe('[Integration] switchAccount action', () => {
 				},
 			],
 			slushWalletConfig: null,
+			podsWalletConfig: null,
 		});
 		uiWallets = dAppKit.stores.$wallets.get();
 	});

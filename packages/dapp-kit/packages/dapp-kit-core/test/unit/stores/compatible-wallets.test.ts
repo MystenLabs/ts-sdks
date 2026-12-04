@@ -7,6 +7,8 @@ import { createMockAccount } from '../../mocks/mock-account.js';
 import type { MockWalletOptions } from '../../mocks/mock-wallet.js';
 import {
 	StandardConnect,
+	SuiSignAndExecuteTransaction,
+	SuiSignAndExecuteTransactionBlock,
 	SuiSignTransaction,
 	SuiSignTransactionBlock,
 } from '@mysten/wallet-standard';
@@ -63,11 +65,15 @@ describe('[Unit] $compatibleWallets', () => {
 		);
 	});
 
-	test('Wallet with all signing features missing is not compatible', () => {
+	test.each([
+		['sui:signAndExecuteTransaction', SuiSignAndExecuteTransaction, '2.0.0'],
+		['sui:signAndExecuteTransactionBlock', SuiSignAndExecuteTransactionBlock, '1.0.0'],
+	] as const)('Wallet that can only %s is compatible', (_name, featureName, version) => {
 		const additionalWallet = {
-			name: 'Additional Mock Wallet 1',
-			accounts: [createMockAccount({ chains: ['sui:testnet', 'sui:localnet'] })],
+			name: 'Sign And Execute Only Wallet',
+			accounts: [createMockAccount({ features: [featureName] })],
 			skippedFeatures: [SuiSignTransaction, SuiSignTransactionBlock],
+			addedFeatures: { [featureName]: { version } },
 		} satisfies MockWalletOptions;
 
 		const { stores, uiWallets } = setDefaultUnitTestEnvWithUnmockedStores({
@@ -76,9 +82,27 @@ describe('[Unit] $compatibleWallets', () => {
 		stores.$registeredWallets.set(uiWallets);
 
 		const compatibleWallets = stores.$compatibleWallets.get();
-		expect(compatibleWallets).toStrictEqual(
-			excludeUiWalletsByName(compatibleWallets, additionalWallet),
-		);
+		expect(compatibleWallets).toStrictEqual(uiWallets);
+		expect(compatibleWallets.map((wallet) => wallet.name)).toContain(additionalWallet.name);
+	});
+
+	test('Wallet with no transacting feature is not compatible', () => {
+		const additionalWallet = {
+			name: 'Additional Mock Wallet 1',
+			accounts: [createMockAccount({ chains: ['sui:testnet', 'sui:localnet'] })],
+			// The mock wallet offers neither sign-and-execute feature by default.
+			skippedFeatures: [SuiSignTransaction, SuiSignTransactionBlock],
+			addedFeatures: { 'sui:signPersonalMessage': { version: '1.1.0' } },
+		} satisfies MockWalletOptions;
+
+		const { stores, uiWallets } = setDefaultUnitTestEnvWithUnmockedStores({
+			additionalWallets: [additionalWallet],
+		});
+		stores.$registeredWallets.set(uiWallets);
+
+		const compatibleWallets = stores.$compatibleWallets.get();
+		expect(compatibleWallets.map((wallet) => wallet.name)).not.toContain(additionalWallet.name);
+		expect(compatibleWallets).toStrictEqual(excludeUiWalletsByName(uiWallets, additionalWallet));
 	});
 
 	test('No wallets registered', () => {
