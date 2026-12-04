@@ -4,6 +4,7 @@
 import { registerSlushWallet } from '@mysten/slush-wallet';
 import type { SlushWalletConfig } from '../core/types.js';
 import type { WalletInitializer } from './index.js';
+import { getDefaultAppName } from './app-name.js';
 
 export function slushWebWalletInitializer(config?: SlushWalletConfig): WalletInitializer {
 	return {
@@ -19,9 +20,4 @@ export function slushWebWalletInitializer(config?: SlushWalletConfig): WalletIni
 			return { unregister: result.unregister };
 		},
 	};
-}
-
-function getDefaultAppName() {
-	const appNameElement = document.querySelector<HTMLMetaElement>(`meta[name="application-name"]`);
-	return appNameElement?.content || document.title;
 }

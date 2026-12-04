@@ -28,6 +28,7 @@ import { signAndExecuteTransactionCreator } from './actions/sign-and-execute-tra
 import type { SignTransactionArgs } from './actions/sign-transaction.js';
 import { signTransactionCreator } from './actions/sign-transaction.js';
 import { slushWebWalletInitializer } from '../wallets/slush-web.js';
+import { podsWebWalletInitializer } from '../wallets/pods-web.js';
 import { registerAdditionalWallets } from '../wallets/index.js';
 import { unsafeBurnerWalletInitializer } from '../wallets/unsafe-burner.js';
 import type { SignedPersonalMessage, SignedTransaction } from '@mysten/wallet-standard';
@@ -68,6 +69,7 @@ export function createDAppKit<
 	defaultNetwork = networks[0],
 	enableBurnerWallet = false,
 	slushWalletConfig,
+	podsWalletConfig,
 	storage = getDefaultStorage(),
 	storageKey = DEFAULT_STORAGE_KEY,
 	walletInitializers = [],
@@ -93,6 +95,7 @@ export function createDAppKit<
 			...walletInitializers,
 			...(enableBurnerWallet ? [unsafeBurnerWalletInitializer()] : []),
 			...(slushWalletConfig !== null ? [slushWebWalletInitializer(slushWalletConfig)] : []),
+			...(podsWalletConfig !== null ? [podsWebWalletInitializer(podsWalletConfig)] : []),
 		],
 		{ networks, getClient },
 	);
