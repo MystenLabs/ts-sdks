@@ -3,7 +3,8 @@
 
 import { setImmediate } from 'node:timers/promises';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { UniversalConnector } from '@reown/appkit-universal-connector';
+import type { UniversalConnector } from '@reown/appkit-universal-connector';
+import { createAppKit } from '@reown/appkit/core';
 import { toBase64 } from '@mysten/sui/utils';
 import { Transaction } from '@mysten/sui/transactions';
 import type { ClientWithCoreApi } from '@mysten/sui/client';
@@ -580,6 +581,23 @@ describe('WalletConnectWallet dApp metadata', () => {
 		await wallet.init();
 
 		expect(initMock).toHaveBeenLastCalledWith(expect.objectContaining({ metadata: dAppMetadata }));
+	});
+
+	it('creates AppKit so the wallet places its modal and drives the connection', async () => {
+		const connector = makeConnector();
+		initMock.mockResolvedValue(connector);
+		await createWallet().init();
+
+		expect(createAppKit).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				universalProvider: connector.provider,
+				manualWCControl: true,
+				disableAppend: true,
+				networks: expect.arrayContaining([
+					expect.objectContaining({ caipNetworkId: 'sui:mainnet' }),
+				]),
+			}),
+		);
 	});
 
 	it('falls back to default metadata when none is provided', async () => {
