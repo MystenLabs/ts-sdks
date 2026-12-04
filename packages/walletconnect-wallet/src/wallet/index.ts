@@ -441,16 +441,19 @@ export class WalletConnectWallet implements Wallet {
 		).appKit;
 		const hasSuiSession = () => !!connector.provider.session?.namespaces?.sui;
 		const host = this.#getModalHost();
+		let opened = false;
 		let settled = false;
 		let unsubscribe = () => {};
 		const closedByUser = new Promise<void>((resolve, reject) => {
+			// AppKit notifies on any of its state changes, so `open` can be false before it first opens.
 			unsubscribe = appKit.subscribeState(({ open }) => {
 				if (open) {
+					opened = true;
 					if (!host.open) host.showModal();
 					return;
 				}
 				if (host.open) host.close();
-				if (settled) return;
+				if (settled || !opened) return;
 				// A session can still arrive from an earlier attempt that the user approved late.
 				if (hasSuiSession()) resolve();
 				else reject(new WalletStandardError(WALLET_STANDARD_ERROR__USER__REQUEST_REJECTED));

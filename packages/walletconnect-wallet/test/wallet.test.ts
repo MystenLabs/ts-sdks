@@ -311,6 +311,37 @@ describe('WalletConnectWallet connect', () => {
 		expect(wallet.accounts).toEqual([]);
 	});
 
+	it('ignores AppKit state changes before its modal opens', async () => {
+		const connector = makeConnector();
+		connector.provider.session = undefined;
+		const pairing = Promise.withResolvers<void>();
+		connector.provider.connect.mockImplementation(() => pairing.promise);
+		const opening = Promise.withResolvers<void>();
+		connector.appKit.open.mockImplementation(async () => {
+			// Another state change notifies while the modal is still closed.
+			connector.appKit.setOpen(false);
+			await opening.promise;
+			connector.appKit.setOpen(true);
+		});
+		initMock.mockResolvedValue(connector as unknown as UniversalConnector);
+
+		const connectPromise = connect(createWallet());
+		const settled = vi.fn();
+		void connectPromise.then(settled, settled);
+		await setImmediate();
+		opening.resolve();
+		await setImmediate();
+
+		expect(settled).not.toHaveBeenCalled();
+		expect(modalHost()!.open).toBe(true);
+
+		connector.provider.session = {
+			namespaces: { sui: makeNamespace({ accounts: [`sui:mainnet:${address}`] }) },
+		};
+		pairing.resolve();
+		await expect(connectPromise).resolves.toBeDefined();
+	});
+
 	it('reports connection errors instead of a cancellation', async () => {
 		const connector = makeConnector();
 		connector.provider.session = undefined;
