@@ -1,5 +1,13 @@
 # @mysten/walletconnect-wallet
 
+## 2.0.2
+
+### Patch Changes
+
+- 343db01: Connect to wallets that don't implement `sui_getAccounts` (such as Binance Wallet) by
+  reading the approved accounts from the WalletConnect session. Accounts found this way have no
+  public key.
+
 ## 2.0.1
 
 ## 2.0.0

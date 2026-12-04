@@ -1,5 +1,11 @@
 # @mysten/mvr-static
 
+## 0.4.41
+
+### Patch Changes
+
+- 859b30d: Update `glob` to v14 to pick up security fixes.
+
 ## 0.4.40
 
 ## 0.4.39
