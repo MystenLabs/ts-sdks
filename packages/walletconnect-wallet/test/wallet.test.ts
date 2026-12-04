@@ -14,13 +14,28 @@ import {
 } from '@mysten/wallet-standard';
 import { WalletConnectWallet, type GetClient } from '../src/wallet/index.js';
 
-vi.mock('@reown/appkit-universal-connector', () => ({
-	UniversalConnector: {
-		init: vi.fn(),
+// The wallet builds the WalletConnect provider, AppKit and the connector itself. `initMock` stands
+// in for that whole setup: it receives the provider options and returns a fake connector that
+// carries the fake provider and AppKit.
+const { initMock } = vi.hoisted(() => ({ initMock: vi.fn() }));
+let currentConnector: ReturnType<typeof makeConnector> | undefined;
+
+vi.mock('@walletconnect/universal-provider', () => ({
+	UniversalProvider: {
+		init: vi.fn(async (options: unknown) => {
+			currentConnector = await initMock(options);
+			return currentConnector!.provider;
+		}),
 	},
 }));
-
-const initMock = vi.mocked(UniversalConnector.init);
+vi.mock('@reown/appkit/core', () => ({
+	createAppKit: vi.fn(() => currentConnector!.appKit),
+}));
+vi.mock('@reown/appkit-universal-connector', () => ({
+	UniversalConnector: vi.fn(function () {
+		return currentConnector;
+	}),
+}));
 
 const address = `0x${'1'.padStart(64, '0')}`;
 const pubkey = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
