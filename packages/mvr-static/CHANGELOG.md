@@ -1,5 +1,12 @@
 # @mysten/mvr-static
 
+## 0.4.42
+
+### Patch Changes
+
+- Updated dependencies [6522e9c]
+  - @mysten/sui@3.1.0
+
 ## 0.4.41
 
 ### Patch Changes

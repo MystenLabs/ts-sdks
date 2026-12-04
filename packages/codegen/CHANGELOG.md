@@ -1,5 +1,12 @@
 # @mysten/codegen
 
+## 0.12.28
+
+### Patch Changes
+
+- Updated dependencies [6522e9c]
+  - @mysten/sui@3.1.0
+
 ## 0.12.27
 
 ## 0.12.26

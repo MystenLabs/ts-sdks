@@ -1,5 +1,12 @@
 # @mysten/sui.js
 
+## 3.1.0
+
+### Minor Changes
+
+- 6522e9c: Export `coreClientResolveTransactionPlugin` from `@mysten/sui/transactions`, a build
+  plugin that resolves a transaction from plain Core API reads instead of simulating it.
+
 ## 3.0.2
 
 ### Patch Changes
