@@ -51,7 +51,7 @@
 		"@mysten/sui": "workspace:^",
 		"@types/node": "^26.2.0",
 		"enquirer": "^2.4.1",
-		"glob": "^13.0.0",
+		"glob": "^14.0.7",
 		"prettier": "3.9.6"
 	},
 	"sideEffects": false,
