@@ -21,22 +21,39 @@ const initMock = vi.mocked(UniversalConnector.init);
 const address = `0x${'1'.padStart(64, '0')}`;
 const pubkey = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
 
+type TestNamespace = { accounts: string[]; methods: string[]; events: string[] };
 type TestSession = {
-	namespaces: { sui: Record<string, never> };
+	namespaces: { sui: TestNamespace };
 	sessionProperties?: Record<string, string>;
 };
+
+const allMethods = [
+	'sui_signTransaction',
+	'sui_signPersonalMessage',
+	'sui_signAndExecuteTransaction',
+	'sui_getAccounts',
+];
+
+function makeNamespace({
+	methods = allMethods,
+	accounts = [],
+}: { methods?: string[]; accounts?: string[] } = {}): TestNamespace {
+	return { accounts, methods, events: [] };
+}
 
 function makeConnector({
 	sessionProperties,
 	requestResult,
+	namespace = makeNamespace(),
 }: {
 	sessionProperties?: Record<string, string>;
 	requestResult?: unknown;
+	namespace?: TestNamespace;
 } = {}) {
 	return {
 		provider: {
 			session: {
-				namespaces: { sui: {} },
+				namespaces: { sui: namespace },
 				sessionProperties,
 			} as TestSession | undefined,
 		},
@@ -141,6 +158,48 @@ describe('WalletConnectWallet connect', () => {
 		expect(accounts).toEqual([]);
 	});
 
+	it('reads accounts from the session namespace when the wallet does not support sui_getAccounts', async () => {
+		const otherAddress = `0x${'2'.padStart(64, '0')}`;
+		const connector = makeConnector();
+		connector.provider.session = undefined;
+		connector.connect.mockImplementation(async () => {
+			connector.provider.session = {
+				namespaces: {
+					sui: makeNamespace({
+						methods: allMethods.filter((method) => method !== 'sui_getAccounts'),
+						accounts: [
+							`sui:mainnet:${address}`,
+							`sui:testnet:${address}`,
+							`sui:mainnet:${otherAddress}`,
+						],
+					}),
+				},
+			};
+		});
+		initMock.mockResolvedValue(connector as unknown as UniversalConnector);
+
+		const wallet = createWallet();
+		const { accounts } = await connect(wallet);
+
+		expect(connector.request).not.toHaveBeenCalled();
+		expect(accounts.map((account) => account.address)).toEqual([address, otherAddress]);
+		expect(accounts[0].publicKey).toEqual(new Uint8Array());
+	});
+
+	it('falls back to the session namespace when sui_getAccounts returns nothing', async () => {
+		const connector = makeConnector({
+			requestResult: [],
+			namespace: makeNamespace({ accounts: [`sui:mainnet:${address}`] }),
+		});
+		initMock.mockResolvedValue(connector as unknown as UniversalConnector);
+
+		const wallet = createWallet();
+		const { accounts } = await connect(wallet, { silent: true });
+
+		expect(connector.request).toHaveBeenCalledWith({ method: 'sui_getAccounts' }, 'sui:mainnet');
+		expect(accounts.map((account) => account.address)).toEqual([address]);
+	});
+
 	it('connects explicitly when there is no existing session', async () => {
 		const connector = makeConnector({
 			sessionProperties: {
@@ -150,7 +209,7 @@ describe('WalletConnectWallet connect', () => {
 		connector.provider.session = undefined;
 		connector.connect.mockImplementation(async () => {
 			connector.provider.session = {
-				namespaces: { sui: {} },
+				namespaces: { sui: makeNamespace() },
 				sessionProperties: {
 					sui_getAccounts: JSON.stringify([{ address, pubkey }]),
 				},

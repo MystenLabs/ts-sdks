@@ -88,18 +88,27 @@ const WalletMetadataSchema = object({
 	enabled: boolean('Enabled is required'),
 });
 
-const toStandardAccounts = (
-	accounts: { address: string; pubkey: string }[],
-	chains: IdentifierArray,
-) => {
+type SessionAccount = { address: string; pubkey?: string };
+type Session = NonNullable<NonNullable<UniversalConnector['provider']>['session']>;
+
+const toStandardAccounts = (accounts: SessionAccount[], chains: IdentifierArray) => {
 	return accounts.map((account) => {
 		return new ReadonlyWalletAccount({
 			address: account.address,
 			chains,
 			features: walletAccountFeatures,
-			publicKey: fromBase64(account.pubkey),
+			publicKey: account.pubkey ? fromBase64(account.pubkey) : new Uint8Array(),
 		});
 	});
+};
+
+// Wallets that don't implement `sui_getAccounts` (e.g. Binance Wallet) still list the approved
+// accounts in the session as CAIP-10 ids (`sui:mainnet:0x...`). These carry no public key.
+const accountsFromNamespace = (session: Session | undefined): SessionAccount[] => {
+	const addresses = new Set(
+		(session?.namespaces?.sui?.accounts ?? []).map((account) => account.split(':')[2]),
+	);
+	return [...addresses].filter(Boolean).map((address) => ({ address }));
 };
 
 // -- Wallet --
@@ -344,20 +353,23 @@ export class WalletConnectWallet implements Wallet {
 	}
 
 	#getAccounts = async () => {
-		let accounts: { address: string; pubkey: string }[] | undefined = JSON.parse(
-			this.#connector?.provider?.session?.sessionProperties?.['sui_getAccounts'] ?? '[]',
+		const session = this.#connector?.provider?.session;
+		let accounts: SessionAccount[] | undefined = JSON.parse(
+			session?.sessionProperties?.['sui_getAccounts'] ?? '[]',
 		);
 
-		if (!accounts?.length) {
+		// Only call `sui_getAccounts` if the wallet approved it: requesting a method outside the
+		// session throws, and some wallets (e.g. Binance Wallet) don't implement it.
+		if (!accounts?.length && session?.namespaces?.sui?.methods?.includes('sui_getAccounts')) {
 			accounts = (await this.#connector?.request({ method: 'sui_getAccounts' }, 'sui:mainnet')) as
-				| {
-						address: string;
-						pubkey: string;
-				  }[]
-				| undefined;
+				SessionAccount[] | undefined;
 		}
 
-		return toStandardAccounts(accounts ?? [], this.chains);
+		if (!accounts?.length) {
+			accounts = accountsFromNamespace(session);
+		}
+
+		return toStandardAccounts(accounts, this.chains);
 	};
 
 	#connect: StandardConnectMethod = async (input) => {
@@ -398,10 +410,9 @@ export class WalletConnectWallet implements Wallet {
 			return [];
 		}
 
-		const accounts = JSON.parse(session.sessionProperties?.['sui_getAccounts'] ?? '[]') as {
-			address: string;
-			pubkey: string;
-		}[];
+		const accounts = JSON.parse(
+			session.sessionProperties?.['sui_getAccounts'] ?? '[]',
+		) as SessionAccount[];
 
 		return toStandardAccounts(accounts, SUI_CHAINS);
 	};
