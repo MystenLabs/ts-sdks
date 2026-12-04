@@ -83,6 +83,14 @@ const SUICaipNetworks: CustomCaipNetwork<'sui'>[] = SUI_CHAINS.map((chain) => {
 	};
 });
 
+const SUI_METHODS = [
+	'sui_signTransaction',
+	'sui_signPersonalMessage',
+	'sui_signAndExecuteTransaction',
+	'sui_getAccounts',
+] as const;
+const SUI_EVENTS = ['chainChanged', 'accountsChanged'] as const;
+
 const WalletMetadataSchema = object({
 	id: string('Wallet ID is required'),
 	walletName: string('Wallet name is required'),
@@ -228,13 +236,8 @@ export class WalletConnectWallet implements Wallet {
 			networks: [
 				{
 					namespace: 'sui',
-					methods: [
-						'sui_signTransaction',
-						'sui_signPersonalMessage',
-						'sui_signAndExecuteTransaction',
-						'sui_getAccounts',
-					],
-					events: ['chainChanged', 'accountsChanged'],
+					methods: [...SUI_METHODS],
+					events: [...SUI_EVENTS],
 					chains: SUICaipNetworks,
 				},
 			],
@@ -428,45 +431,65 @@ export class WalletConnectWallet implements Wallet {
 		return this.#modalHost;
 	}
 
+	// Drives AppKit's modal and the WalletConnect provider directly rather than through
+	// `connector.connect()`, which closes AppKit's modal whenever a pairing fails. That includes a
+	// pairing the user already abandoned, whose proposal expires minutes later, so it would close a
+	// newer attempt's modal. The connector keeps its AppKit instance private; its version is pinned.
 	async #connectWithModal(connector: UniversalConnector) {
-		// The connector keeps its AppKit instance private. The connector version is pinned, and
-		// AppKit's modal state is the only way to tell when the user closes the modal.
 		const appKit = (
 			connector as unknown as Pick<ConstructorParameters<typeof UniversalConnector>[0], 'appKit'>
 		).appKit;
+		const hasSuiSession = () => !!connector.provider.session?.namespaces?.sui;
 		const host = this.#getModalHost();
+		let settled = false;
 		let unsubscribe = () => {};
-		const dismissed = new Promise<never>((_, reject) => {
+		const closedByUser = new Promise<void>((resolve, reject) => {
 			unsubscribe = appKit.subscribeState(({ open }) => {
 				if (open) {
 					if (!host.open) host.showModal();
 					return;
 				}
-				if (!host.open) return;
-				host.close();
-				// AppKit also closes its modal after connecting, once the session is set.
-				if (!connector.provider?.session?.namespaces?.sui) {
-					reject(new WalletStandardError(WALLET_STANDARD_ERROR__USER__REQUEST_REJECTED));
-				}
+				if (host.open) host.close();
+				if (settled) return;
+				// A session can still arrive from an earlier attempt that the user approved late.
+				if (hasSuiSession()) resolve();
+				else reject(new WalletStandardError(WALLET_STANDARD_ERROR__USER__REQUEST_REJECTED));
 			});
 		});
-		// Escape closes AppKit's modal, which then closes the host.
+		// AppKit's modal closes itself on Escape. Stop the browser from also closing the dApp's dialog
+		// underneath ours.
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.key === 'Escape' && host.open) event.preventDefault();
+		};
+		// Other close requests, such as Android's back button, reach the host dialog.
 		const onCancel = (event: Event) => {
 			event.preventDefault();
 			void appKit.close();
 		};
+		window.addEventListener('keydown', onKeyDown, true);
 		host.addEventListener('cancel', onCancel);
 
-		const connecting = connector.connect();
-		// WalletConnect can't cancel a pairing: after the user closes the modal, this rejects once the
-		// pairing proposal expires.
-		connecting.catch(() => {});
 		try {
-			await Promise.race([connecting, dismissed]);
+			await appKit.open();
+			const connecting = connector.provider.connect({
+				optionalNamespaces: {
+					sui: { methods: [...SUI_METHODS], events: [...SUI_EVENTS], chains: [...SUI_CHAINS] },
+				},
+			});
+			// WalletConnect can't cancel a pairing: after the user closes the modal, this rejects once
+			// the pairing proposal expires.
+			connecting.catch(() => {});
+			await Promise.race([connecting, closedByUser]);
+			if (!hasSuiSession()) {
+				throw new Error('The wallet did not approve a Sui session');
+			}
 		} finally {
+			settled = true;
 			unsubscribe();
+			window.removeEventListener('keydown', onKeyDown, true);
 			host.removeEventListener('cancel', onCancel);
 			if (host.open) host.close();
+			await appKit.close();
 		}
 	}
 
