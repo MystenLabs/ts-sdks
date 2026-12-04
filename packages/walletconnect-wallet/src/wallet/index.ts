@@ -359,7 +359,7 @@ export class WalletConnectWallet implements Wallet {
 		);
 
 		// Only call `sui_getAccounts` if the wallet approved it: requesting a method outside the
-		// session throws, which used to make connecting fail for wallets that don't implement it.
+		// session throws, and some wallets (e.g. Binance Wallet) don't implement it.
 		if (!accounts?.length && session?.namespaces?.sui?.methods?.includes('sui_getAccounts')) {
 			accounts = (await this.#connector?.request({ method: 'sui_getAccounts' }, 'sui:mainnet')) as
 				SessionAccount[] | undefined;
