@@ -9,7 +9,12 @@ import {
 	grpcTransactionToTransactionData,
 	transactionDataToGrpcTransaction,
 } from '../../../src/client/transaction-resolver.js';
-import { Input_InputKind } from '../../../src/grpc/proto/sui/rpc/v2/input.js';
+import { bcs } from '../../../src/bcs/index.js';
+import {
+	FundsWithdrawal_Source,
+	Input_InputKind,
+} from '../../../src/grpc/proto/sui/rpc/v2/input.js';
+import { normalizeSuiAddress } from '../../../src/utils/sui-types.js';
 import { Argument_ArgumentKind } from '../../../src/grpc/proto/sui/rpc/v2/argument.js';
 import type { Transaction as GrpcTransaction } from '../../../src/grpc/proto/sui/rpc/v2/transaction.js';
 import { TransactionExpiration_TransactionExpirationKind } from '../../../src/grpc/proto/sui/rpc/v2/transaction.js';
@@ -181,6 +186,36 @@ describe('Transaction Resolver - TypeScript to gRPC Conversion', () => {
 			expect(input?.mutable).toBe(true);
 			// Version should be set even if it's 0 (will be resolved by server)
 			expect(input?.version).toBe(BigInt(0));
+		});
+
+		it('should round-trip FrozenAddress funds withdrawals through gRPC', () => {
+			const seizedFrom = normalizeSuiAddress('0xf0f0');
+			const seizeAuth = normalizeSuiAddress('0x5e12');
+			const tx = Transaction.fromKind(
+				bcs.TransactionKind.serialize({
+					ProgrammableTransaction: {
+						inputs: [
+							{
+								FundsWithdrawal: {
+									reservation: { MaxAmountU64: '100' },
+									typeArg: { Balance: '0x2::sui::SUI' },
+									withdrawFrom: { FrozenAddress: { seizedFrom, seizeAuth } },
+								},
+							},
+						],
+						commands: [],
+					},
+				}).toBytes(),
+			);
+			tx.setSender(seizedFrom);
+
+			const grpcTx = transactionDataToGrpcTransaction(tx.getData());
+			expect(getProgrammableTx(grpcTx).inputs?.[0]?.fundsWithdrawal).toMatchObject({
+				source: FundsWithdrawal_Source.FROZEN_ADDRESS,
+				seizedFrom,
+				seizeAuth,
+			});
+			expect(grpcTransactionToTransactionData(grpcTx).inputs[0]).toEqual(tx.getData().inputs[0]);
 		});
 	});
 

@@ -467,6 +467,19 @@ describe('funds withdrawal inputs', () => {
 		).toMatchObject({ withdrawFrom });
 	});
 
+	test('keeps the seized address and seize authorization of a frozen address withdrawal', () => {
+		const withdrawFrom: SuiJsonRpcTypes.SuiWithdrawFrom = {
+			frozenAddress: { seizedFrom: FUNDER, seizeAuth: OBJECT_A },
+		};
+
+		expect(
+			inputFor({
+				$kind: 'FrozenAddress',
+				FrozenAddress: { seizedFrom: FUNDER, seizeAuth: OBJECT_A },
+			}),
+		).toMatchObject({ withdrawFrom });
+	});
+
 	test('refuses a withdrawal source it does not know', () => {
 		expect(() => inputFor({ $kind: 'Somewhere', Somewhere: true })).toThrow(
 			/Unsupported fundsWithdrawal source/,

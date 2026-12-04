@@ -140,6 +140,7 @@ export async function resolveCoinBalance(
 		const { withdrawFrom, typeArg, reservation } = input.FundsWithdrawal;
 		const owner =
 			withdrawFrom.SenderAllowance?.funder ??
+			withdrawFrom.FrozenAddress?.seizedFrom ??
 			(withdrawFrom.Sender
 				? transactionData.sender
 				: (transactionData.gasData.owner ?? transactionData.sender));
