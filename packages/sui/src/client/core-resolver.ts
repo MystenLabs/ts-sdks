@@ -52,6 +52,11 @@ function getClient(options: BuildTransactionOptions): ClientWithCoreApi {
 	return options.client;
 }
 
+/**
+ * Resolves a transaction from plain Core API reads (Move function signatures, objects, gas price
+ * and gas coins) instead of the client's own resolver. It only simulates when it has to compute a
+ * gas budget, so a transaction with a budget set builds without simulating.
+ */
 export async function coreClientResolveTransactionPlugin(
 	transactionData: TransactionDataBuilder,
 	options: BuildTransactionOptions,
