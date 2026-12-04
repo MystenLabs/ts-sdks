@@ -7,7 +7,11 @@ import { UniversalConnector } from '@reown/appkit-universal-connector';
 import { toBase64 } from '@mysten/sui/utils';
 import { Transaction } from '@mysten/sui/transactions';
 import type { ClientWithCoreApi } from '@mysten/sui/client';
-import type { WalletAccount } from '@mysten/wallet-standard';
+import {
+	isWalletStandardError,
+	WALLET_STANDARD_ERROR__USER__REQUEST_REJECTED,
+	type WalletAccount,
+} from '@mysten/wallet-standard';
 import { WalletConnectWallet, type GetClient } from '../src/wallet/index.js';
 
 vi.mock('@reown/appkit-universal-connector', () => ({
@@ -41,6 +45,54 @@ function makeNamespace({
 	return { accounts, methods, events: [] };
 }
 
+// A minimal stand-in for the `<dialog>` the wallet hosts AppKit's modal in; tests run without a DOM.
+class FakeElement {
+	open = false;
+	style: Record<string, string> = {};
+	textContent = '';
+	children: FakeElement[] = [];
+	listeners = new Map<string, (event: Event) => void>();
+	constructor(readonly tagName: string) {}
+	setAttribute() {}
+	append(...children: FakeElement[]) {
+		this.children.push(...children);
+	}
+	showModal = vi.fn(() => {
+		this.open = true;
+	});
+	close = vi.fn(() => {
+		this.open = false;
+	});
+	addEventListener(type: string, listener: (event: Event) => void) {
+		this.listeners.set(type, listener);
+	}
+	removeEventListener(type: string) {
+		this.listeners.delete(type);
+	}
+}
+
+const body = new FakeElement('body');
+vi.stubGlobal('document', {
+	body,
+	createElement: (tagName: string) => new FakeElement(tagName),
+});
+
+const modalHost = () => body.children.findLast((element) => element.tagName === 'dialog');
+
+function makeAppKit() {
+	const listeners = new Set<(state: { open: boolean }) => void>();
+	return {
+		subscribeState: vi.fn((listener: (state: { open: boolean }) => void) => {
+			listeners.add(listener);
+			return () => listeners.delete(listener);
+		}),
+		close: vi.fn(async () => {}),
+		setOpen(open: boolean) {
+			for (const listener of listeners) listener({ open });
+		},
+	};
+}
+
 function makeConnector({
 	sessionProperties,
 	requestResult,
@@ -57,6 +109,7 @@ function makeConnector({
 				sessionProperties,
 			} as TestSession | undefined,
 		},
+		appKit: makeAppKit(),
 		connect: vi.fn(async () => {}),
 		disconnect: vi.fn(async () => {}),
 		request: vi.fn(async () => requestResult),
@@ -198,6 +251,79 @@ describe('WalletConnectWallet connect', () => {
 
 		expect(connector.request).toHaveBeenCalledWith({ method: 'sui_getAccounts' }, 'sui:mainnet');
 		expect(accounts.map((account) => account.address)).toEqual([address]);
+	});
+
+	it('shows the WalletConnect modal in a modal dialog while connecting', async () => {
+		const connector = makeConnector();
+		connector.provider.session = undefined;
+		const pairing = Promise.withResolvers<void>();
+		connector.connect.mockImplementation(async () => {
+			connector.appKit.setOpen(true);
+			await pairing.promise;
+			connector.provider.session = {
+				namespaces: { sui: makeNamespace({ accounts: [`sui:mainnet:${address}`] }) },
+			};
+			// AppKit closes its modal itself once connected.
+			connector.appKit.setOpen(false);
+		});
+		initMock.mockResolvedValue(connector as unknown as UniversalConnector);
+
+		const wallet = createWallet();
+		const connectPromise = connect(wallet);
+		await setImmediate();
+
+		const host = modalHost()!;
+		expect(host.open).toBe(true);
+		expect(host.children.map((child) => child.tagName)).toContain('w3m-modal');
+
+		pairing.resolve();
+		const { accounts } = await connectPromise;
+		expect(accounts.map((account) => account.address)).toEqual([address]);
+		expect(host.open).toBe(false);
+	});
+
+	it('rejects as cancelled when the user closes the WalletConnect modal', async () => {
+		const connector = makeConnector();
+		connector.provider.session = undefined;
+		// The pairing never completes: WalletConnect can't cancel it.
+		connector.connect.mockImplementation(() => {
+			connector.appKit.setOpen(true);
+			return new Promise(() => {});
+		});
+		initMock.mockResolvedValue(connector as unknown as UniversalConnector);
+
+		const wallet = createWallet();
+		const connectPromise = connect(wallet);
+		await setImmediate();
+		connector.appKit.setOpen(false);
+
+		const error = await connectPromise.catch((e: unknown) => e);
+		expect(isWalletStandardError(error, WALLET_STANDARD_ERROR__USER__REQUEST_REJECTED)).toBe(true);
+		expect(modalHost()!.open).toBe(false);
+		expect(wallet.accounts).toEqual([]);
+	});
+
+	it('closes the WalletConnect modal when the dialog is cancelled with Escape', async () => {
+		const connector = makeConnector();
+		connector.provider.session = undefined;
+		connector.connect.mockImplementation(() => {
+			connector.appKit.setOpen(true);
+			return new Promise(() => {});
+		});
+		connector.appKit.close.mockImplementation(async () => connector.appKit.setOpen(false));
+		initMock.mockResolvedValue(connector as unknown as UniversalConnector);
+
+		const wallet = createWallet();
+		const connectPromise = connect(wallet);
+		await setImmediate();
+		const preventDefault = vi.fn();
+		modalHost()!.listeners.get('cancel')!({ preventDefault } as unknown as Event);
+
+		expect(preventDefault).toHaveBeenCalled();
+		expect(connector.appKit.close).toHaveBeenCalled();
+		await expect(connectPromise).rejects.toSatisfy((error) =>
+			isWalletStandardError(error, WALLET_STANDARD_ERROR__USER__REQUEST_REJECTED),
+		);
 	});
 
 	it('connects explicitly when there is no existing session', async () => {

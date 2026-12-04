@@ -31,6 +31,8 @@ import {
 	SuiSignAndExecuteTransaction,
 	SuiSignPersonalMessage,
 	SuiSignTransaction,
+	WALLET_STANDARD_ERROR__USER__REQUEST_REJECTED,
+	WalletStandardError,
 } from '@mysten/wallet-standard';
 import { mitt, type Emitter } from '@mysten/utils';
 import type { InferOutput } from 'valibot';
@@ -123,6 +125,7 @@ export class WalletConnectWallet implements Wallet {
 	#projectId: string;
 	#getClient: GetClient;
 	#dAppMetadata?: DAppMetadata;
+	#modalHost?: HTMLDialogElement;
 
 	get name() {
 		return this.#walletName;
@@ -236,6 +239,7 @@ export class WalletConnectWallet implements Wallet {
 				},
 			],
 			modalConfig: {
+				disableAppend: true,
 				themeVariables: {
 					'--w3m-z-index': 2147483647,
 				},
@@ -394,8 +398,8 @@ export class WalletConnectWallet implements Wallet {
 			// fall through to `#getAccounts()` to look the accounts up.
 		}
 
-		if (!this.#connector?.provider?.session?.namespaces?.sui) {
-			await this.#connector?.connect();
+		if (this.#connector && !this.#connector.provider?.session?.namespaces?.sui) {
+			await this.#connectWithModal(this.#connector);
 		}
 
 		const accounts = await this.#getAccounts();
@@ -403,6 +407,68 @@ export class WalletConnectWallet implements Wallet {
 
 		return { accounts: this.accounts };
 	};
+
+	// AppKit shows its connect modal (the QR code) as a `<w3m-modal>` element in the page. A dApp's own
+	// connect UI is often a modal `<dialog>` (dApp Kit's is), which sits in the browser's top layer and
+	// makes the rest of the page inert, hiding the QR code behind it. Hosting AppKit's modal in our
+	// own modal `<dialog>`, opened after the dApp's, puts it on top.
+	#getModalHost() {
+		if (!this.#modalHost) {
+			const host = document.createElement('dialog');
+			host.setAttribute('data-walletconnect-modal-host', '');
+			host.style.cssText =
+				'padding:0;border:0;margin:0;width:100vw;height:100vh;max-width:none;max-height:none;background:transparent;overflow:visible';
+			const style = document.createElement('style');
+			style.textContent = 'dialog[data-walletconnect-modal-host]::backdrop{background:transparent}';
+			// `disableAppend` stops AppKit from adding its own `<w3m-modal>` to the page; it finds this one.
+			host.append(style, document.createElement('w3m-modal'));
+			document.body.append(host);
+			this.#modalHost = host;
+		}
+		return this.#modalHost;
+	}
+
+	async #connectWithModal(connector: UniversalConnector) {
+		// The connector keeps its AppKit instance private. The connector version is pinned, and
+		// AppKit's modal state is the only way to tell when the user closes the modal.
+		const appKit = (
+			connector as unknown as Pick<ConstructorParameters<typeof UniversalConnector>[0], 'appKit'>
+		).appKit;
+		const host = this.#getModalHost();
+		let unsubscribe = () => {};
+		const dismissed = new Promise<never>((_, reject) => {
+			unsubscribe = appKit.subscribeState(({ open }) => {
+				if (open) {
+					if (!host.open) host.showModal();
+					return;
+				}
+				if (!host.open) return;
+				host.close();
+				// AppKit also closes its modal after connecting, once the session is set.
+				if (!connector.provider?.session?.namespaces?.sui) {
+					reject(new WalletStandardError(WALLET_STANDARD_ERROR__USER__REQUEST_REJECTED));
+				}
+			});
+		});
+		// Escape closes AppKit's modal, which then closes the host.
+		const onCancel = (event: Event) => {
+			event.preventDefault();
+			void appKit.close();
+		};
+		host.addEventListener('cancel', onCancel);
+
+		const connecting = connector.connect();
+		// WalletConnect can't cancel a pairing: after the user closes the modal, this rejects once the
+		// pairing proposal expires.
+		connecting.catch(() => {});
+		try {
+			await Promise.race([connecting, dismissed]);
+		} finally {
+			unsubscribe();
+			host.removeEventListener('cancel', onCancel);
+			if (host.open) host.close();
+		}
+	}
 
 	#getPreviouslyAuthorizedAccounts = async () => {
 		const session = this.#connector?.provider?.session;
