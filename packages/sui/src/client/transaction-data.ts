@@ -424,6 +424,8 @@ function grpcEndOfEpochTransactionKindOrThrow(
 			};
 		case EndOfEpochTransactionKind_Kind.FORWARDING_ADDRESS_REGISTRY_CREATE:
 			return { $kind: 'ForwardingAddressRegistryCreate', ForwardingAddressRegistryCreate: true };
+		case EndOfEpochTransactionKind_Kind.FREEZE_LIST_CREATE:
+			return { $kind: 'FreezeListCreate', FreezeListCreate: true };
 		default:
 			throw new Error(`Unknown end-of-epoch transaction kind: ${grpcKind.kind}`);
 	}

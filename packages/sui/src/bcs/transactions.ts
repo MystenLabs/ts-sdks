@@ -208,6 +208,7 @@ export const EndOfEpochTransactionKind = bcs.enum('EndOfEpochTransactionKind', {
 	AddressAliasStateCreate: null,
 	WriteAccumulatorStorageCost: WriteAccumulatorStorageCost,
 	ForwardingAddressRegistryCreate: null,
+	FreezeListCreate: null,
 });
 
 // Rust: crates/sui-types/src/transaction.rs
