@@ -169,22 +169,6 @@ const transaction = new Transaction();
 transaction.addBuildPlugin(simpleObjectCachePlugin);
 ```
 
-### Resolving without simulation
-
-The gRPC and GraphQL clients resolve a transaction by simulating it, which fails if the transaction
-would abort. `coreClientResolveTransactionPlugin` resolves from plain Core API reads instead, and
-only simulates to compute a gas budget. Add it as a build plugin and set a gas budget to build a
-transaction that would abort:
-
-```typescript
-import { coreClientResolveTransactionPlugin, Transaction } from '@mysten/sui/transactions';
-
-const transaction = new Transaction();
-transaction.addBuildPlugin(coreClientResolveTransactionPlugin);
-transaction.setGasBudget(10_000_000);
-const bytes = await transaction.build({ client });
-```
-
 ## Transaction intents
 
 Transaction Intents consist of two parts: adding the intent to the transaction and resolving the
