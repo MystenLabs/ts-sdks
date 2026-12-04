@@ -18,6 +18,12 @@ vi.mock('@reown/appkit-universal-connector', () => ({
 
 const initMock = vi.mocked(UniversalConnector.init);
 
+// The real connector, so a rename of its private `appKit` field fails a test. Loaded before the
+// DOM stubs below, which AppKit's UI library would otherwise try to use.
+const { UniversalConnector: RealConnector } = await vi.importActual<
+	typeof import('@reown/appkit-universal-connector')
+>('@reown/appkit-universal-connector');
+
 const address = `0x${'1'.padStart(64, '0')}`;
 const pubkey = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
 
@@ -41,6 +47,73 @@ function makeNamespace({
 	return { accounts, methods, events: [] };
 }
 
+type Listener = (event: never) => void;
+
+// Listeners are keyed like the DOM's: by type, function and capture flag.
+class FakeEventTarget {
+	listeners: { type: string; listener: Listener; capture: boolean }[] = [];
+	addEventListener(type: string, listener: Listener, capture = false) {
+		this.listeners.push({ type, listener, capture });
+	}
+	removeEventListener(type: string, listener: Listener, capture = false) {
+		this.listeners = this.listeners.filter(
+			(entry) => entry.type !== type || entry.listener !== listener || entry.capture !== capture,
+		);
+	}
+	dispatch(type: string, event: object) {
+		for (const entry of this.listeners) {
+			if (entry.type === type) entry.listener(event as never);
+		}
+	}
+}
+
+// A minimal stand-in for the `<dialog>` the wallet hosts AppKit's modal in; tests run without a DOM.
+class FakeElement extends FakeEventTarget {
+	open = false;
+	style: Record<string, string> = {};
+	textContent = '';
+	children: FakeElement[] = [];
+	constructor(readonly tagName: string) {
+		super();
+	}
+	setAttribute() {}
+	append(...children: FakeElement[]) {
+		this.children.push(...children);
+	}
+	showModal = vi.fn(() => {
+		this.open = true;
+	});
+	close = vi.fn(() => {
+		this.open = false;
+	});
+}
+
+const body = new FakeElement('body');
+vi.stubGlobal('document', {
+	body,
+	createElement: (tagName: string) => new FakeElement(tagName),
+});
+
+const fakeWindow = new FakeEventTarget();
+vi.stubGlobal('window', fakeWindow);
+
+const modalHost = () => body.children.findLast((element) => element.tagName === 'dialog');
+
+function makeAppKit() {
+	const listeners = new Set<(state: { open: boolean }) => void>();
+	const setOpen = (open: boolean) => {
+		for (const listener of listeners) listener({ open });
+	};
+	return {
+		subscribeState: vi.fn((listener: (state: { open: boolean }) => void) => {
+			listeners.add(listener);
+			return () => listeners.delete(listener);
+		}),
+		open: vi.fn(async () => setOpen(true)),
+		close: vi.fn(async () => setOpen(false)),
+	};
+}
+
 function makeConnector({
 	sessionProperties,
 	requestResult,
@@ -58,6 +131,7 @@ function makeConnector({
 			} as TestSession | undefined,
 		},
 		connect: vi.fn(async () => {}),
+		appKit: makeAppKit(),
 		disconnect: vi.fn(async () => {}),
 		request: vi.fn(async () => requestResult),
 	};
@@ -316,6 +390,84 @@ describe('WalletConnectWallet connect', () => {
 		expect(accounts).toHaveLength(1);
 		expect(accounts[0].address).toBe(address);
 		expect(initMock).toHaveBeenCalledTimes(2);
+	});
+});
+
+describe('WalletConnectWallet connect modal', () => {
+	beforeEach(() => {
+		initMock.mockReset();
+	});
+
+	it('shows AppKit modal in a modal dialog while a real connector connects', async () => {
+		const appKit = makeAppKit();
+		const session = {
+			namespaces: { sui: makeNamespace({ accounts: [`sui:mainnet:${address}`] }) },
+		};
+		const provider = {
+			session: undefined as TestSession | undefined,
+			connect: vi.fn(async () => {
+				hostWhileOpen = modalHost();
+				expect(hostWhileOpen?.open).toBe(true);
+				provider.session = session;
+				return session;
+			}),
+			request: vi.fn(async () => [{ address, pubkey }]),
+		};
+		let hostWhileOpen: FakeElement | undefined;
+		const connector = new RealConnector({
+			appKit,
+			provider,
+			config: { networks: [] },
+		} as unknown as ConstructorParameters<typeof UniversalConnector>[0]);
+		initMock.mockResolvedValue(connector);
+
+		const { accounts } = await connect(createWallet());
+
+		expect(provider.connect).toHaveBeenCalledTimes(1);
+		expect(hostWhileOpen?.showModal).toHaveBeenCalledTimes(1);
+		expect(hostWhileOpen?.children.map((element) => element.tagName)).toContain('w3m-modal');
+		expect(hostWhileOpen?.open).toBe(false);
+		expect(accounts).toHaveLength(1);
+	});
+
+	it('keeps Escape from closing the dApp dialog while AppKit modal is open, and closes AppKit modal on back', async () => {
+		const connector = makeConnector();
+		connector.provider.session = undefined;
+		const escapeBeforeOpen = { key: 'Escape', preventDefault: vi.fn() };
+		const escape = { key: 'Escape', preventDefault: vi.fn() };
+		const cancel = { preventDefault: vi.fn() };
+		connector.connect.mockImplementation(async () => {
+			fakeWindow.dispatch('keydown', escapeBeforeOpen);
+			await connector.appKit.open();
+			fakeWindow.dispatch('keydown', escape);
+			modalHost()!.dispatch('cancel', cancel);
+		});
+		initMock.mockResolvedValue(connector as unknown as UniversalConnector);
+
+		await connect(createWallet());
+
+		// Escape only reaches the dApp's dialog when ours is not open.
+		expect(escapeBeforeOpen.preventDefault).not.toHaveBeenCalled();
+		expect(escape.preventDefault).toHaveBeenCalled();
+		expect(cancel.preventDefault).toHaveBeenCalled();
+		expect(connector.appKit.close).toHaveBeenCalled();
+		expect(modalHost()!.open).toBe(false);
+	});
+
+	it('closes the dialog and removes its listeners when connecting fails with AppKit modal still open', async () => {
+		const connector = makeConnector();
+		connector.provider.session = undefined;
+		connector.connect.mockImplementation(async () => {
+			await connector.appKit.open();
+			throw new Error('connection failed');
+		});
+		initMock.mockResolvedValue(connector as unknown as UniversalConnector);
+
+		await expect(connect(createWallet())).rejects.toThrow('connection failed');
+
+		expect(modalHost()!.open).toBe(false);
+		expect(modalHost()!.listeners).toEqual([]);
+		expect(fakeWindow.listeners).toEqual([]);
 	});
 });
 

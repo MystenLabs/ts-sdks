@@ -123,6 +123,7 @@ export class WalletConnectWallet implements Wallet {
 	#projectId: string;
 	#getClient: GetClient;
 	#dAppMetadata?: DAppMetadata;
+	#modalHost?: HTMLDialogElement;
 
 	get name() {
 		return this.#walletName;
@@ -236,6 +237,8 @@ export class WalletConnectWallet implements Wallet {
 				},
 			],
 			modalConfig: {
+				// We place AppKit's `<w3m-modal>` ourselves, in `#getModalHost`.
+				disableAppend: true,
 				themeVariables: {
 					'--w3m-z-index': 2147483647,
 				},
@@ -394,8 +397,8 @@ export class WalletConnectWallet implements Wallet {
 			// fall through to `#getAccounts()` to look the accounts up.
 		}
 
-		if (!this.#connector?.provider?.session?.namespaces?.sui) {
-			await this.#connector?.connect();
+		if (this.#connector && !this.#connector.provider?.session?.namespaces?.sui) {
+			await this.#connectWithModal(this.#connector);
 		}
 
 		const accounts = await this.#getAccounts();
@@ -403,6 +406,59 @@ export class WalletConnectWallet implements Wallet {
 
 		return { accounts: this.accounts };
 	};
+
+	// AppKit shows its connect modal (the QR code) as a `<w3m-modal>` element in the page. A dApp's own
+	// connect UI is often a modal `<dialog>` (dApp Kit's is), which sits in the browser's top layer and
+	// makes the rest of the page inert, hiding the QR code behind it. Hosting AppKit's modal in our
+	// own modal `<dialog>`, opened after the dApp's, puts it on top.
+	#getModalHost() {
+		if (!this.#modalHost) {
+			const host = document.createElement('dialog');
+			host.setAttribute('data-walletconnect-modal-host', '');
+			host.style.cssText =
+				'padding:0;border:0;margin:0;width:100vw;height:100vh;max-width:none;max-height:none;background:transparent;overflow:visible';
+			const style = document.createElement('style');
+			style.textContent = 'dialog[data-walletconnect-modal-host]::backdrop{background:transparent}';
+			host.append(style, document.createElement('w3m-modal'));
+			document.body.append(host);
+			this.#modalHost = host;
+		}
+		return this.#modalHost;
+	}
+
+	async #connectWithModal(connector: UniversalConnector) {
+		// The connector keeps its AppKit instance private; the connector's version is pinned.
+		const { appKit } = connector as unknown as Pick<
+			ConstructorParameters<typeof UniversalConnector>[0],
+			'appKit'
+		>;
+		const host = this.#getModalHost();
+		const unsubscribe = appKit.subscribeState(({ open }) => {
+			if (open && !host.open) host.showModal();
+			else if (!open && host.open) host.close();
+		});
+		// AppKit's modal closes itself on Escape. Stop the browser from also closing the dApp's dialog
+		// underneath ours.
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.key === 'Escape' && host.open) event.preventDefault();
+		};
+		// Other close requests, such as Android's back button, reach our dialog: close AppKit's modal.
+		const onCancel = (event: Event) => {
+			event.preventDefault();
+			void appKit.close();
+		};
+		window.addEventListener('keydown', onKeyDown, true);
+		host.addEventListener('cancel', onCancel);
+
+		try {
+			await connector.connect();
+		} finally {
+			unsubscribe();
+			window.removeEventListener('keydown', onKeyDown, true);
+			host.removeEventListener('cancel', onCancel);
+			if (host.open) host.close();
+		}
+	}
 
 	#getPreviouslyAuthorizedAccounts = async () => {
 		const session = this.#connector?.provider?.session;
