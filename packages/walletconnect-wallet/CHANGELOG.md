@@ -1,5 +1,12 @@
 # @mysten/walletconnect-wallet
 
+## 2.0.3
+
+### Patch Changes
+
+- bfcac42: Show the WalletConnect QR code above dApp modals such as dApp Kit's connect modal,
+  instead of behind them.
+
 ## 2.0.2
 
 ### Patch Changes
