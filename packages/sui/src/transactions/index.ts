@@ -39,6 +39,7 @@ export { SerialTransactionExecutor } from './executor/serial.js';
 export { ParallelTransactionExecutor } from './executor/parallel.js';
 export type { ParallelTransactionExecutorOptions } from './executor/parallel.js';
 export { coinWithBalance } from './intents/CoinWithBalance.js';
+export { coreClientResolveTransactionPlugin } from '../client/core-resolver.js';
 
 export type {
 	BuildTransactionOptions,

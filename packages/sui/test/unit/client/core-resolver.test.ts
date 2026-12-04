@@ -4,7 +4,10 @@
 import { fromBase58, toBase58 } from '@mysten/bcs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { Transaction } from '../../../src/transactions/index.js';
+import {
+	coreClientResolveTransactionPlugin as exportedResolvePlugin,
+	Transaction,
+} from '../../../src/transactions/index.js';
 import { Inputs } from '../../../src/transactions/Inputs.js';
 import { coreClientResolveTransactionPlugin } from '../../../src/client/core-resolver.js';
 import { CachingTransactionExecutor } from '../../../src/transactions/executor/caching.js';
@@ -546,4 +549,32 @@ describe('allowance gas funding', () => {
 			}
 		},
 	);
+});
+
+describe('As a build plugin', () => {
+	it('builds without the client resolver or a simulation when the budget is set', async () => {
+		const client = createMockClient();
+		const clientResolver = vi.fn(() => {
+			throw new Error('the client resolver should not run');
+		});
+		client.core.resolveTransactionPlugin = clientResolver as never;
+
+		const tx = new Transaction();
+		tx.setSender('0x' + '2'.repeat(64));
+		tx.setGasBudget(10000000);
+		tx.addBuildPlugin(exportedResolvePlugin);
+		tx.object(
+			Inputs.SharedObjectRef({
+				objectId: '0x' + '3'.repeat(64),
+				initialSharedVersion: '1',
+				mutable: true,
+			}),
+		);
+
+		await tx.build({ client: client as any });
+
+		expect(clientResolver).not.toHaveBeenCalled();
+		expect(client.core.simulateTransaction).not.toHaveBeenCalled();
+		expect(tx.getData().gasData.price).toBe('1000');
+	});
 });
