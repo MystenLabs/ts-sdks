@@ -3,40 +3,20 @@
 
 import { setImmediate } from 'node:timers/promises';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { UniversalConnector } from '@reown/appkit-universal-connector';
-import { createAppKit } from '@reown/appkit/core';
+import { UniversalConnector } from '@reown/appkit-universal-connector';
 import { toBase64 } from '@mysten/sui/utils';
 import { Transaction } from '@mysten/sui/transactions';
 import type { ClientWithCoreApi } from '@mysten/sui/client';
-import {
-	isWalletStandardError,
-	WALLET_STANDARD_ERROR__USER__REQUEST_REJECTED,
-	type WalletAccount,
-} from '@mysten/wallet-standard';
+import type { WalletAccount } from '@mysten/wallet-standard';
 import { WalletConnectWallet, type GetClient } from '../src/wallet/index.js';
 
-// The wallet builds the WalletConnect provider, AppKit and the connector itself. `initMock` stands
-// in for that whole setup: it receives the provider options and returns a fake connector that
-// carries the fake provider and AppKit.
-const { initMock } = vi.hoisted(() => ({ initMock: vi.fn() }));
-let currentConnector: ReturnType<typeof makeConnector> | undefined;
-
-vi.mock('@walletconnect/universal-provider', () => ({
-	UniversalProvider: {
-		init: vi.fn(async (options: unknown) => {
-			currentConnector = await initMock(options);
-			return currentConnector!.provider;
-		}),
+vi.mock('@reown/appkit-universal-connector', () => ({
+	UniversalConnector: {
+		init: vi.fn(),
 	},
 }));
-vi.mock('@reown/appkit/core', () => ({
-	createAppKit: vi.fn(() => currentConnector!.appKit),
-}));
-vi.mock('@reown/appkit-universal-connector', () => ({
-	UniversalConnector: vi.fn(function () {
-		return currentConnector;
-	}),
-}));
+
+const initMock = vi.mocked(UniversalConnector.init);
 
 const address = `0x${'1'.padStart(64, '0')}`;
 const pubkey = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
@@ -104,21 +84,17 @@ const modalHost = () => body.children.findLast((element) => element.tagName === 
 
 function makeAppKit() {
 	const listeners = new Set<(state: { open: boolean }) => void>();
-	const appKit = {
+	const setOpen = (open: boolean) => {
+		for (const listener of listeners) listener({ open });
+	};
+	return {
 		subscribeState: vi.fn((listener: (state: { open: boolean }) => void) => {
 			listeners.add(listener);
 			return () => listeners.delete(listener);
 		}),
-		open: vi.fn(async () => appKit.setOpen(true)),
-		close: vi.fn(async () => appKit.setOpen(false)),
-		// Like AppKit's state (valtio), listeners are notified asynchronously.
-		setOpen(open: boolean) {
-			queueMicrotask(() => {
-				for (const listener of listeners) listener({ open });
-			});
-		},
+		open: vi.fn(async () => setOpen(true)),
+		close: vi.fn(async () => setOpen(false)),
 	};
-	return appKit;
 }
 
 function makeConnector({
@@ -136,8 +112,8 @@ function makeConnector({
 				namespaces: { sui: namespace },
 				sessionProperties,
 			} as TestSession | undefined,
-			connect: vi.fn(async (): Promise<unknown> => undefined),
 		},
+		connect: vi.fn(async () => {}),
 		appKit: makeAppKit(),
 		disconnect: vi.fn(async () => {}),
 		request: vi.fn(async () => requestResult),
@@ -191,7 +167,7 @@ describe('WalletConnectWallet connect', () => {
 
 			expect(settledBeforeInitialization).toBe(0);
 			expect(initMock).toHaveBeenCalledTimes(1);
-			expect(connector.provider.connect).not.toHaveBeenCalled();
+			expect(connector.connect).not.toHaveBeenCalled();
 			expect(connector.request).not.toHaveBeenCalled();
 
 			const { accounts } = await connectPromise;
@@ -211,7 +187,7 @@ describe('WalletConnectWallet connect', () => {
 
 		expect(accounts).toEqual([]);
 		// A silent reconnect must not open a new WalletConnect connection.
-		expect(connector.provider.connect).not.toHaveBeenCalled();
+		expect(connector.connect).not.toHaveBeenCalled();
 		expect(connector.request).not.toHaveBeenCalled();
 	});
 
@@ -243,7 +219,7 @@ describe('WalletConnectWallet connect', () => {
 		const otherAddress = `0x${'2'.padStart(64, '0')}`;
 		const connector = makeConnector();
 		connector.provider.session = undefined;
-		connector.provider.connect.mockImplementation(async () => {
+		connector.connect.mockImplementation(async () => {
 			connector.provider.session = {
 				namespaces: {
 					sui: makeNamespace({
@@ -281,157 +257,6 @@ describe('WalletConnectWallet connect', () => {
 		expect(accounts.map((account) => account.address)).toEqual([address]);
 	});
 
-	it('shows the WalletConnect modal in a modal dialog while connecting', async () => {
-		const connector = makeConnector();
-		connector.provider.session = undefined;
-		const pairing = Promise.withResolvers<void>();
-		connector.provider.connect.mockImplementation(async () => {
-			await pairing.promise;
-			connector.provider.session = {
-				namespaces: { sui: makeNamespace({ accounts: [`sui:mainnet:${address}`] }) },
-			};
-		});
-		initMock.mockResolvedValue(connector as unknown as UniversalConnector);
-
-		const wallet = createWallet();
-		const connectPromise = connect(wallet);
-		await setImmediate();
-
-		const host = modalHost()!;
-		expect(host.open).toBe(true);
-		expect(host.children.map((child) => child.tagName)).toContain('w3m-modal');
-
-		pairing.resolve();
-		const { accounts } = await connectPromise;
-		expect(accounts.map((account) => account.address)).toEqual([address]);
-		expect(host.open).toBe(false);
-		expect(connector.appKit.close).toHaveBeenCalled();
-	});
-
-	it('rejects as cancelled when the user closes the WalletConnect modal', async () => {
-		const connector = makeConnector();
-		connector.provider.session = undefined;
-		// The pairing never completes: WalletConnect can't cancel it.
-		connector.provider.connect.mockImplementation(() => new Promise(() => {}));
-		initMock.mockResolvedValue(connector as unknown as UniversalConnector);
-
-		const wallet = createWallet();
-		const connectPromise = connect(wallet);
-		await setImmediate();
-		connector.appKit.setOpen(false);
-
-		await expect(connectPromise).rejects.toSatisfy((error) =>
-			isWalletStandardError(error, WALLET_STANDARD_ERROR__USER__REQUEST_REJECTED),
-		);
-		expect(modalHost()!.open).toBe(false);
-		expect(wallet.accounts).toEqual([]);
-	});
-
-	it('ignores AppKit state changes before its modal opens', async () => {
-		const connector = makeConnector();
-		connector.provider.session = undefined;
-		const pairing = Promise.withResolvers<void>();
-		connector.provider.connect.mockImplementation(() => pairing.promise);
-		const opening = Promise.withResolvers<void>();
-		connector.appKit.open.mockImplementation(async () => {
-			// Another state change notifies while the modal is still closed.
-			connector.appKit.setOpen(false);
-			await opening.promise;
-			connector.appKit.setOpen(true);
-		});
-		initMock.mockResolvedValue(connector as unknown as UniversalConnector);
-
-		const connectPromise = connect(createWallet());
-		const settled = vi.fn();
-		void connectPromise.then(settled, settled);
-		await setImmediate();
-		opening.resolve();
-		await setImmediate();
-
-		expect(settled).not.toHaveBeenCalled();
-		expect(modalHost()!.open).toBe(true);
-
-		connector.provider.session = {
-			namespaces: { sui: makeNamespace({ accounts: [`sui:mainnet:${address}`] }) },
-		};
-		pairing.resolve();
-		await expect(connectPromise).resolves.toBeDefined();
-	});
-
-	it('reports connection errors instead of a cancellation', async () => {
-		const connector = makeConnector();
-		connector.provider.session = undefined;
-		connector.provider.connect.mockRejectedValue(new Error('relay unavailable'));
-		initMock.mockResolvedValue(connector as unknown as UniversalConnector);
-
-		await expect(connect(createWallet())).rejects.toThrow('relay unavailable');
-		expect(modalHost()!.open).toBe(false);
-	});
-
-	it('keeps a retry open when an abandoned pairing expires', async () => {
-		const connector = makeConnector();
-		connector.provider.session = undefined;
-		const pairings: PromiseWithResolvers<void>[] = [];
-		connector.provider.connect.mockImplementation(() => {
-			const pairing = Promise.withResolvers<void>();
-			pairings.push(pairing);
-			return pairing.promise;
-		});
-		initMock.mockResolvedValue(connector as unknown as UniversalConnector);
-
-		const wallet = createWallet();
-		const first = connect(wallet);
-		await setImmediate();
-		connector.appKit.setOpen(false);
-		await expect(first).rejects.toSatisfy((error) =>
-			isWalletStandardError(error, WALLET_STANDARD_ERROR__USER__REQUEST_REJECTED),
-		);
-
-		const retry = connect(wallet);
-		const settled = vi.fn();
-		void retry.then(settled, settled);
-		await setImmediate();
-		pairings[0].reject(new Error('Proposal expired'));
-		await setImmediate();
-
-		expect(settled).not.toHaveBeenCalled();
-		expect(modalHost()!.open).toBe(true);
-
-		connector.provider.session = {
-			namespaces: { sui: makeNamespace({ accounts: [`sui:mainnet:${address}`] }) },
-		};
-		pairings[1].resolve();
-		const { accounts } = await retry;
-		expect(accounts.map((account) => account.address)).toEqual([address]);
-	});
-
-	it('closes the WalletConnect modal on Escape without closing the dApp dialog under it', async () => {
-		const connector = makeConnector();
-		connector.provider.session = undefined;
-		connector.provider.connect.mockImplementation(() => new Promise(() => {}));
-		initMock.mockResolvedValue(connector as unknown as UniversalConnector);
-
-		const wallet = createWallet();
-		const connectPromise = connect(wallet);
-		await setImmediate();
-
-		// AppKit closes its own modal on Escape; the browser's close request must not reach the
-		// dApp's dialog.
-		const keyDown = { key: 'Escape', preventDefault: vi.fn() };
-		windowListeners.get('keydown')!(keyDown as unknown as KeyboardEvent);
-		expect(keyDown.preventDefault).toHaveBeenCalled();
-
-		// Other close requests reach the host dialog.
-		const cancel = { preventDefault: vi.fn() };
-		modalHost()!.listeners.get('cancel')!(cancel as unknown as Event);
-		expect(cancel.preventDefault).toHaveBeenCalled();
-		expect(connector.appKit.close).toHaveBeenCalled();
-		await expect(connectPromise).rejects.toSatisfy((error) =>
-			isWalletStandardError(error, WALLET_STANDARD_ERROR__USER__REQUEST_REJECTED),
-		);
-		expect(windowListeners.has('keydown')).toBe(false);
-	});
-
 	it('connects explicitly when there is no existing session', async () => {
 		const connector = makeConnector({
 			sessionProperties: {
@@ -439,7 +264,7 @@ describe('WalletConnectWallet connect', () => {
 			},
 		});
 		connector.provider.session = undefined;
-		connector.provider.connect.mockImplementation(async () => {
+		connector.connect.mockImplementation(async () => {
 			connector.provider.session = {
 				namespaces: { sui: makeNamespace() },
 				sessionProperties: {
@@ -452,7 +277,7 @@ describe('WalletConnectWallet connect', () => {
 		const wallet = createWallet();
 		const { accounts } = await connect(wallet);
 
-		expect(connector.provider.connect).toHaveBeenCalledTimes(1);
+		expect(connector.connect).toHaveBeenCalledTimes(1);
 		expect(accounts).toHaveLength(1);
 		expect(accounts[0].address).toBe(address);
 	});
@@ -468,7 +293,7 @@ describe('WalletConnectWallet connect', () => {
 		});
 
 		await expect(connect(wallet, { silent: true })).resolves.toEqual({ accounts: [] });
-		expect(connector.provider.connect).not.toHaveBeenCalled();
+		expect(connector.connect).not.toHaveBeenCalled();
 		expect(connector.request).not.toHaveBeenCalled();
 	});
 
@@ -479,7 +304,7 @@ describe('WalletConnectWallet connect', () => {
 
 		const wallet = createWallet();
 		await expect(connect(wallet, { silent: true })).rejects.toThrow('account lookup failed');
-		expect(connector.provider.connect).not.toHaveBeenCalled();
+		expect(connector.connect).not.toHaveBeenCalled();
 	});
 
 	it('handles initialization failures when the wallet is never connected', async () => {
@@ -517,7 +342,7 @@ describe('WalletConnectWallet connect', () => {
 		expect(accounts[0].address).toBe(address);
 		expect(wallet.accounts).toEqual(accounts);
 		expect(initMock).toHaveBeenCalledTimes(2);
-		expect(connector.provider.connect).not.toHaveBeenCalled();
+		expect(connector.connect).not.toHaveBeenCalled();
 		expect(connector.request).not.toHaveBeenCalled();
 	});
 
@@ -551,6 +376,56 @@ describe('WalletConnectWallet connect', () => {
 	});
 });
 
+describe('WalletConnectWallet connect modal', () => {
+	beforeEach(() => {
+		initMock.mockReset();
+	});
+
+	it('shows AppKit modal in a modal dialog while connecting', async () => {
+		const connector = makeConnector();
+		connector.provider.session = undefined;
+		let hostWhileOpen: FakeElement | undefined;
+		connector.connect.mockImplementation(async () => {
+			await connector.appKit.open();
+			hostWhileOpen = modalHost();
+			expect(hostWhileOpen?.open).toBe(true);
+			connector.provider.session = {
+				namespaces: { sui: makeNamespace({ accounts: [`sui:mainnet:${address}`] }) },
+			};
+			await connector.appKit.close();
+		});
+		initMock.mockResolvedValue(connector as unknown as UniversalConnector);
+
+		const { accounts } = await connect(createWallet());
+
+		expect(hostWhileOpen?.showModal).toHaveBeenCalledTimes(1);
+		expect(hostWhileOpen?.children.map((element) => element.tagName)).toContain('w3m-modal');
+		expect(hostWhileOpen?.open).toBe(false);
+		expect(accounts).toHaveLength(1);
+	});
+
+	it('closes only AppKit modal on Escape or back, not the dApp dialog under it', async () => {
+		const connector = makeConnector();
+		connector.provider.session = undefined;
+		const escape = { key: 'Escape', preventDefault: vi.fn() };
+		const cancel = { preventDefault: vi.fn() };
+		connector.connect.mockImplementation(async () => {
+			await connector.appKit.open();
+			windowListeners.get('keydown')!(escape as unknown as KeyboardEvent);
+			modalHost()!.listeners.get('cancel')!(cancel as unknown as Event);
+		});
+		initMock.mockResolvedValue(connector as unknown as UniversalConnector);
+
+		await connect(createWallet());
+
+		expect(escape.preventDefault).toHaveBeenCalled();
+		expect(cancel.preventDefault).toHaveBeenCalled();
+		expect(connector.appKit.close).toHaveBeenCalled();
+		expect(modalHost()!.open).toBe(false);
+		expect(windowListeners.has('keydown')).toBe(false);
+	});
+});
+
 describe('WalletConnectWallet dApp metadata', () => {
 	beforeEach(() => {
 		initMock.mockReset();
@@ -581,23 +456,6 @@ describe('WalletConnectWallet dApp metadata', () => {
 		await wallet.init();
 
 		expect(initMock).toHaveBeenLastCalledWith(expect.objectContaining({ metadata: dAppMetadata }));
-	});
-
-	it('creates AppKit so the wallet places its modal and drives the connection', async () => {
-		const connector = makeConnector();
-		initMock.mockResolvedValue(connector);
-		await createWallet().init();
-
-		expect(createAppKit).toHaveBeenLastCalledWith(
-			expect.objectContaining({
-				universalProvider: connector.provider,
-				manualWCControl: true,
-				disableAppend: true,
-				networks: expect.arrayContaining([
-					expect.objectContaining({ caipNetworkId: 'sui:mainnet' }),
-				]),
-			}),
-		);
 	});
 
 	it('falls back to default metadata when none is provided', async () => {

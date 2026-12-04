@@ -1376,15 +1376,9 @@ importers:
       '@mysten/wallet-standard':
         specifier: workspace:^
         version: link:../wallet-standard
-      '@reown/appkit':
-        specifier: 1.8.23
-        version: 1.8.23(@types/react@19.2.18)(bufferutil@4.1.0)(react@19.2.8)(typescript@7.0.2)(use-sync-external-store@1.7.0(react@19.2.8))(utf-8-validate@6.0.6)(zod@3.25.76)
       '@reown/appkit-universal-connector':
         specifier: 1.8.23
         version: 1.8.23(@types/react@19.2.18)(bufferutil@4.1.0)(react@19.2.8)(typescript@7.0.2)(use-sync-external-store@1.7.0(react@19.2.8))(utf-8-validate@6.0.6)(zod@3.25.76)
-      '@walletconnect/universal-provider':
-        specifier: 2.23.7
-        version: 2.23.7(bufferutil@4.1.0)(typescript@7.0.2)(utf-8-validate@6.0.6)(zod@3.25.76)
       valibot:
         specifier: ^1.4.2
         version: 1.4.2(typescript@7.0.2)

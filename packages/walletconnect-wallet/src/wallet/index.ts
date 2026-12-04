@@ -31,16 +31,12 @@ import {
 	SuiSignAndExecuteTransaction,
 	SuiSignPersonalMessage,
 	SuiSignTransaction,
-	WALLET_STANDARD_ERROR__USER__REQUEST_REJECTED,
-	WalletStandardError,
 } from '@mysten/wallet-standard';
 import { mitt, type Emitter } from '@mysten/utils';
 import type { InferOutput } from 'valibot';
 import { boolean, object, string } from 'valibot';
 import type { CustomCaipNetwork } from '@reown/appkit-universal-connector';
 import { UniversalConnector } from '@reown/appkit-universal-connector';
-import { createAppKit, type AppKit } from '@reown/appkit/core';
-import { UniversalProvider } from '@walletconnect/universal-provider';
 import type { ClientWithCoreApi } from '@mysten/sui/client';
 import { Transaction } from '@mysten/sui/transactions';
 
@@ -85,14 +81,6 @@ const SUICaipNetworks: CustomCaipNetwork<'sui'>[] = SUI_CHAINS.map((chain) => {
 	};
 });
 
-const SUI_METHODS = [
-	'sui_signTransaction',
-	'sui_signPersonalMessage',
-	'sui_signAndExecuteTransaction',
-	'sui_getAccounts',
-] as const;
-const SUI_EVENTS = ['chainChanged', 'accountsChanged'] as const;
-
 const WalletMetadataSchema = object({
 	id: string('Wallet ID is required'),
 	walletName: string('Wallet name is required'),
@@ -131,7 +119,6 @@ export class WalletConnectWallet implements Wallet {
 	#walletName: string;
 	#icon: WalletIcon;
 	#connector?: UniversalConnector;
-	#appKit?: AppKit;
 	#initialization: Promise<void>;
 	#projectId: string;
 	#getClient: GetClient;
@@ -228,43 +215,33 @@ export class WalletConnectWallet implements Wallet {
 	}
 
 	async #initialize() {
-		// What `UniversalConnector.init` does, but keeping the AppKit instance, which the connector
-		// keeps private: `#connectWithModal` drives AppKit's modal itself.
-		const metadata = this.#dAppMetadata ?? {
-			name: this.#walletName,
-			description: 'WalletConnect',
-			url: 'https://walletconnect.org',
-			icons: [this.#icon],
-		};
-		const provider = await UniversalProvider.init({ projectId: this.#projectId, metadata });
-		const appKit = createAppKit({
+		this.#connector = await UniversalConnector.init({
 			projectId: this.#projectId,
-			metadata,
-			// AppKit's type wants a non-empty tuple; `SUI_CHAINS` is never empty.
-			networks: SUICaipNetworks as Parameters<typeof createAppKit>[0]['networks'],
-			universalProvider: provider,
-			manualWCControl: true,
-			// We place AppKit's `<w3m-modal>` ourselves, in `#getModalHost`.
-			disableAppend: true,
-			themeVariables: {
-				'--w3m-z-index': 2147483647,
+			metadata: this.#dAppMetadata ?? {
+				name: this.#walletName,
+				description: 'WalletConnect',
+				url: 'https://walletconnect.org',
+				icons: [this.#icon],
 			},
-		});
-		this.#appKit = appKit;
-		this.#connector = new UniversalConnector({
-			appKit,
-			provider,
-			config: {
-				projectId: this.#projectId,
-				metadata,
-				networks: [
-					{
-						namespace: 'sui',
-						methods: [...SUI_METHODS],
-						events: [...SUI_EVENTS],
-						chains: SUICaipNetworks,
-					},
-				],
+			networks: [
+				{
+					namespace: 'sui',
+					methods: [
+						'sui_signTransaction',
+						'sui_signPersonalMessage',
+						'sui_signAndExecuteTransaction',
+						'sui_getAccounts',
+					],
+					events: ['chainChanged', 'accountsChanged'],
+					chains: SUICaipNetworks,
+				},
+			],
+			modalConfig: {
+				// We place AppKit's `<w3m-modal>` ourselves, in `#getModalHost`.
+				disableAppend: true,
+				themeVariables: {
+					'--w3m-z-index': 2147483647,
+				},
 			},
 		});
 		this.#accounts = await this.#getPreviouslyAuthorizedAccounts();
@@ -420,8 +397,8 @@ export class WalletConnectWallet implements Wallet {
 			// fall through to `#getAccounts()` to look the accounts up.
 		}
 
-		if (this.#connector && this.#appKit && !this.#connector.provider?.session?.namespaces?.sui) {
-			await this.#connectWithModal(this.#appKit, this.#connector.provider);
+		if (this.#connector && !this.#connector.provider?.session?.namespaces?.sui) {
+			await this.#connectWithModal(this.#connector);
 		}
 
 		const accounts = await this.#getAccounts();
@@ -442,7 +419,6 @@ export class WalletConnectWallet implements Wallet {
 				'padding:0;border:0;margin:0;width:100vw;height:100vh;max-width:none;max-height:none;background:transparent;overflow:visible';
 			const style = document.createElement('style');
 			style.textContent = 'dialog[data-walletconnect-modal-host]::backdrop{background:transparent}';
-			// With `disableAppend`, AppKit doesn't add a `<w3m-modal>` to the page; the app places it.
 			host.append(style, document.createElement('w3m-modal'));
 			document.body.append(host);
 			this.#modalHost = host;
@@ -450,37 +426,23 @@ export class WalletConnectWallet implements Wallet {
 		return this.#modalHost;
 	}
 
-	// Opens AppKit's modal and connects the provider ourselves rather than through
-	// `connector.connect()`, which closes AppKit's modal whenever a pairing fails. That includes a
-	// pairing the user already abandoned, whose proposal expires minutes later, so it would close a
-	// newer attempt's modal.
-	async #connectWithModal(appKit: AppKit, provider: UniversalConnector['provider']) {
-		const hasSuiSession = () => !!provider.session?.namespaces?.sui;
+	async #connectWithModal(connector: UniversalConnector) {
+		// The connector keeps its AppKit instance private; the connector's version is pinned.
+		const { appKit } = connector as unknown as Pick<
+			ConstructorParameters<typeof UniversalConnector>[0],
+			'appKit'
+		>;
 		const host = this.#getModalHost();
-		let opened = false;
-		let settled = false;
-		let unsubscribe = () => {};
-		const closedByUser = new Promise<void>((resolve, reject) => {
-			// AppKit notifies on any of its state changes, so `open` can be false before it first opens.
-			unsubscribe = appKit.subscribeState(({ open }) => {
-				if (open) {
-					opened = true;
-					if (!host.open) host.showModal();
-					return;
-				}
-				if (host.open) host.close();
-				if (settled || !opened) return;
-				// A session can still arrive from an earlier attempt that the user approved late.
-				if (hasSuiSession()) resolve();
-				else reject(new WalletStandardError(WALLET_STANDARD_ERROR__USER__REQUEST_REJECTED));
-			});
+		const unsubscribe = appKit.subscribeState(({ open }) => {
+			if (open && !host.open) host.showModal();
+			else if (!open && host.open) host.close();
 		});
 		// AppKit's modal closes itself on Escape. Stop the browser from also closing the dApp's dialog
 		// underneath ours.
 		const onKeyDown = (event: KeyboardEvent) => {
 			if (event.key === 'Escape' && host.open) event.preventDefault();
 		};
-		// Other close requests, such as Android's back button, reach the host dialog.
+		// Other close requests, such as Android's back button, reach our dialog: close AppKit's modal.
 		const onCancel = (event: Event) => {
 			event.preventDefault();
 			void appKit.close();
@@ -489,26 +451,12 @@ export class WalletConnectWallet implements Wallet {
 		host.addEventListener('cancel', onCancel);
 
 		try {
-			await appKit.open();
-			const connecting = provider.connect({
-				optionalNamespaces: {
-					sui: { methods: [...SUI_METHODS], events: [...SUI_EVENTS], chains: [...SUI_CHAINS] },
-				},
-			});
-			// WalletConnect can't cancel a pairing: after the user closes the modal, this rejects once
-			// the pairing proposal expires.
-			connecting.catch(() => {});
-			await Promise.race([connecting, closedByUser]);
-			if (!hasSuiSession()) {
-				throw new Error('The wallet did not approve a Sui session');
-			}
+			await connector.connect();
 		} finally {
-			settled = true;
 			unsubscribe();
 			window.removeEventListener('keydown', onKeyDown, true);
 			host.removeEventListener('cancel', onCancel);
 			if (host.open) host.close();
-			await appKit.close();
 		}
 	}
 
