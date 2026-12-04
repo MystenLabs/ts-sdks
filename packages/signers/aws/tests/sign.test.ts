@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { PublicKey } from '@mysten/sui/cryptography';
 import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519';
+import { MLDSA65Keypair } from '@mysten/sui/keypairs/mldsa65';
 import { Secp256k1Keypair } from '@mysten/sui/keypairs/secp256k1';
 import { Secp256r1Keypair } from '@mysten/sui/keypairs/secp256r1';
 import { fromBase64, toBase64 } from '@mysten/sui/utils';
@@ -56,6 +57,51 @@ describe('AwsKmsSigner signing', () => {
 	// live AWS: each scheme produces the same response shape KMS returns (raw 64 bytes for Ed25519,
 	// DER-encoded and NOT low-S normalized for the ECDSA curves), and the resulting signature is
 	// checked against the public key.
+
+	it('rejects an ML-DSA-65 public key returned by GetPublicKey', async () => {
+		const publicKey = MLDSA65Keypair.generate().getPublicKey().toRawBytes();
+		// RFC 9881 SubjectPublicKeyInfo header for id-ml-dsa-65 and a 1952-byte key.
+		const spki = Buffer.concat([
+			Buffer.from('308207b2300b0609608648016503040312038207a100', 'hex'),
+			publicKey,
+		]);
+		const options = { region: 'us-east-1', accessKeyId: 'AKID', secretAccessKey: 'SECRET' };
+		const command = vi.spyOn(AwsKmsClient.prototype, 'runCommand').mockResolvedValue({
+			KeyId: 'k',
+			KeySpec: 'ML_DSA_65',
+			CustomerMasterKeySpec: 'ML_DSA_65',
+			KeyUsage: 'SIGN_VERIFY',
+			KeyOrigin: 'AWS_KMS',
+			PublicKey: toBase64(spki),
+			SigningAlgorithms: ['ML_DSA_SHAKE_256'],
+		});
+
+		await expect(AwsKmsSigner.fromKeyId('k', options)).rejects.toThrow(
+			'Unsupported key spec: ML_DSA_65',
+		);
+		expect(command.mock.calls).toEqual([['GetPublicKey', { KeyId: 'k' }]]);
+	});
+
+	it('rejects a supplied ML-DSA-65 key before sending a Sign request', async () => {
+		const client = new AwsKmsClient({
+			region: 'us-east-1',
+			accessKeyId: 'AKID',
+			secretAccessKey: 'SECRET',
+		});
+		const command = vi
+			.spyOn(client, 'runCommand')
+			.mockRejectedValue(new Error('unexpected KMS request'));
+		const signer = new AwsKmsSigner({
+			kmsKeyId: 'k',
+			client,
+			publicKey: MLDSA65Keypair.generate().getPublicKey(),
+		});
+
+		await expect(signer.signPersonalMessage(new Uint8Array([1]))).rejects.toThrow(
+			'Unsupported key scheme',
+		);
+		expect(command).not.toHaveBeenCalled();
+	});
 
 	it('signs with Ed25519 and produces a signature that verifies (raw 64-byte signature)', async () => {
 		const keypair = new Ed25519Keypair();
