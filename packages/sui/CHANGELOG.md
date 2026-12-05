@@ -1,5 +1,12 @@
 # @mysten/sui.js
 
+## 3.1.1
+
+### Patch Changes
+
+- d8e296c: Treat `ValidDuring` and `Validity` `minTimestamp` and `maxTimestamp` as Unix seconds when
+  converting to and from gRPC. They were treated as milliseconds.
+
 ## 3.1.0
 
 ### Minor Changes

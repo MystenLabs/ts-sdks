@@ -1,5 +1,7 @@
 # @mysten/wallet-standard
 
+## 0.22.4
+
 ## 0.22.3
 
 ## 0.22.2
