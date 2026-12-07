@@ -18,13 +18,38 @@ import { getUtilsContent } from '../src/generate-utils.js';
 describe('generated utils/index.ts typechecks', () => {
 	// `ts.createProgram` plus `getPreEmitDiagnostics` over the @mysten/sui type tree
 	// runs ~700ms locally but pushes past vitest's 5s default on CI. Give it room.
-	it('passes strict + noUncheckedIndexedAccess', { timeout: 30_000 }, async () => {
-		const tempPath = join(__dirname, '__generated_utils_typecheck.ts');
-		await writeFile(tempPath, getUtilsContent());
+	// Each pruned variant must also compile with no unused imports, which checks that every helper
+	// declares the SDK imports and other helpers it uses.
+	const variants: [string, string | undefined][] = [
+		['all', undefined],
+		...[
+			'RawTransactionArgument',
+			'GetOptions',
+			'GetManyOptions',
+			'getPureBcsSchema',
+			'normalizeMoveArguments',
+			'ConfigResolverContext',
+			'ConfigObjectValue',
+			'ConfigValue',
+			'MoveStruct',
+			'MoveEnum',
+			'MoveTuple',
+		].map((helper): [string, string] => [helper, helper]),
+	];
+
+	it('passes strict + noUncheckedIndexedAccess', { timeout: 60_000 }, async () => {
+		const tempPaths = variants.map(([name]) =>
+			join(__dirname, `__generated_utils_typecheck_${name}.ts`),
+		);
+		await Promise.all(
+			variants.map(([, helper], i) =>
+				writeFile(tempPaths[i], getUtilsContent(undefined, helper ? { helpers: [helper] } : {})),
+			),
+		);
 
 		try {
 			const program = ts.createProgram({
-				rootNames: [tempPath],
+				rootNames: tempPaths,
 				options: {
 					target: ts.ScriptTarget.ES2020,
 					module: ts.ModuleKind.NodeNext,
@@ -48,13 +73,13 @@ describe('generated utils/index.ts typechecks', () => {
 
 			const diagnostics = ts
 				.getPreEmitDiagnostics(program)
-				.filter((d) => d.file?.fileName === tempPath);
+				.filter((d) => d.file && tempPaths.includes(d.file.fileName));
 
 			const messages = diagnostics.map((d) => {
 				const text = ts.flattenDiagnosticMessageText(d.messageText, '\n');
 				if (d.file && d.start !== undefined) {
 					const { line, character } = d.file.getLineAndCharacterOfPosition(d.start);
-					return `[utils/index.ts:${line + 1}:${character + 1}] ${text}`;
+					return `[${d.file.fileName.split('/').pop()}:${line + 1}:${character + 1}] ${text}`;
 				}
 				return text;
 			});
@@ -63,7 +88,7 @@ describe('generated utils/index.ts typechecks', () => {
 				[],
 			);
 		} finally {
-			await rm(tempPath, { force: true });
+			await Promise.all(tempPaths.map((path) => rm(path, { force: true })));
 		}
 	});
 });

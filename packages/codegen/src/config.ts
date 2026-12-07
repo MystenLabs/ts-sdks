@@ -3,7 +3,7 @@
 
 import { isValidNamedPackage, isValidSuiObjectId, normalizeSuiObjectId } from '@mysten/sui/utils';
 import { cosmiconfig } from 'cosmiconfig';
-import { dirname } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import * as z from 'zod/v4';
 
 export const globalFunctionsOptionSchema = z.union([
@@ -239,6 +239,19 @@ export const configSchema = z.object({
 	/** @deprecated Use `generate: { functions: { private: 'entry' } }` instead */
 	privateMethods: z.union([z.literal('none'), z.literal('entry'), z.literal('all')]).optional(),
 	importExtension: importExtensionSchema.optional().default('.js'),
+	/**
+	 * Where generated code imports `@mysten/sui` from. A package name (the default,
+	 * `@mysten/sui`) is imported by subpath, as `@mysten/sui/transactions`. A relative path is the
+	 * directory holding the SDK's subpath folders, resolved against the config file's directory, and
+	 * is imported relatively, as `../../transactions/index.js`. Use it for code generated inside
+	 * `@mysten/sui` itself.
+	 */
+	suiImportPath: z.string().optional(),
+	/**
+	 * Emit only the helpers in `utils/index.ts` that the generated modules import, plus the
+	 * helpers those use. Hand-written code importing other helpers from `utils` loses them.
+	 */
+	pruneUtils: z.boolean().optional().default(false),
 	includePhantomTypeParameters: z.boolean().optional().default(false),
 	/** Fullnode URLs used to fetch summaries for on-chain packages. */
 	fullnodeUrls: fullnodeUrlsSchema.optional().default(DEFAULT_FULLNODE_URLS),
@@ -271,9 +284,30 @@ export async function loadConfig(): Promise<
 			generateSummaries: true,
 			importExtension: '.js',
 			includePhantomTypeParameters: false,
+			pruneUtils: false,
 			fullnodeUrls: DEFAULT_FULLNODE_URLS,
 		};
 	}
 
 	return { ...configSchema.parse(config.config), configDir: dirname(config.filepath) };
+}
+
+/**
+ * Import specifier for a `@mysten/sui` subpath under the `suiImportPath` option. A relative
+ * `suiImportPath` gives an absolute file path, which the file builder turns into a relative import.
+ */
+export function sdkModuleResolver({
+	suiImportPath = '@mysten/sui',
+	configDir = process.cwd(),
+	importExtension = '.js',
+}: {
+	suiImportPath?: string;
+	configDir?: string;
+	importExtension?: ImportExtension;
+}): (subpath: string) => string {
+	if (!suiImportPath.startsWith('.') && !isAbsolute(suiImportPath)) {
+		return (subpath) => `${suiImportPath}/${subpath}`;
+	}
+	const root = resolve(configDir, suiImportPath);
+	return (subpath) => join(root, subpath, `index${importExtension}`);
 }
