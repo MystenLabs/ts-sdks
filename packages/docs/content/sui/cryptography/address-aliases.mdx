@@ -1,0 +1,132 @@
+---
+title: Updating Address Aliases
+description: Add and remove the addresses that can sign for an account, such as a post-quantum key
+keywords:
+  - address aliases
+  - updateAddressAliases
+  - key rotation
+  - post-quantum
+  - ML-DSA-65
+---
+
+An account's address aliases are the addresses whose signatures are accepted for it (see
+[Address aliases](/sui/cryptography#address-aliases)). `updateAddressAliases` from
+`@mysten/sui/aliases` adds and removes aliases, for example to move an Ed25519 account to a hybrid
+Ed25519 + ML-DSA-65 key without changing its address.
+
+## Run an update with a signer
+
+```typescript
+import { updateAddressAliases } from '@mysten/sui/aliases';
+import { AccountSigner } from '@mysten/sui/cryptography';
+import type { Signer } from '@mysten/sui/cryptography';
+import type { SuiGrpcClient } from '@mysten/sui/grpc';
+import type { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519';
+
+declare const client: SuiGrpcClient, ed25519Keypair: Ed25519Keypair, hybridSigner: Signer;
+
+const account = ed25519Keypair.toSuiAddress();
+const update = updateAddressAliases({
+	client,
+	signer: ed25519Keypair, // signs for the account now
+	add: [hybridSigner], // becomes an alias, and signs the removal
+	remove: [account], // retires the original key
+});
+
+for await (const { step, digest } of update.run()) {
+	console.log(step, digest);
+}
+
+// From now on, sign for the account with the new key, including for later updates.
+const signer = new AccountSigner(hybridSigner, { address: account });
+```
+
+`signer` signs for the account: its own key, or a current alias wrapped in `AccountSigner`. `add`
+takes signers, whose addresses are added; `remove` takes addresses. Each address is added or removed
+exactly as given. An address in `add` that is already an alias, or one in `remove` that isn't, is an
+error.
+
+`run()` checks the update, then signs, executes and waits for each transaction.
+
+## Signing order
+
+| Order | What                                                            | Signed by                                                |
+| ----- | --------------------------------------------------------------- | -------------------------------------------------------- |
+| 1     | Personal message `Add <alias> as an address alias of <account>` | each signer in `add`                                     |
+| 2     | `enable` transaction, if the account has no alias set yet       | `signer`                                                 |
+| 3     | `add` transaction                                               | `signer`                                                 |
+| 4     | `remove` transaction                                            | the first signer in `add`, or `signer` if `add` is empty |
+
+Every transaction is signed by a key that is still an alias after it executes. So the first signer
+in `add` can't be in `remove`, and without new signers, `remove` can't include `signer`'s own key. A
+signer is identified by the key it signs with, not by `toSuiAddress()`.
+
+## Sign with a wallet
+
+`prepare()` checks the update and returns its steps, and `enable()`, `add()` and `remove()` return
+each step's transaction. Transactions that call `0x2::address_alias` are
+[restricted](/sui/transactions/reference#restricted-move-calls), so allow them when you build or
+serialize these transactions:
+
+```typescript
+import { updateAddressAliases } from '@mysten/sui/aliases';
+import type { Signer } from '@mysten/sui/cryptography';
+import type { SuiGrpcClient } from '@mysten/sui/grpc';
+import { CurrentAccountSigner } from '@mysten/dapp-kit-core';
+import type { DAppKit } from '@mysten/dapp-kit-core';
+
+declare const dAppKit: DAppKit, client: SuiGrpcClient, hybridSigner: Signer;
+
+const wallet = new CurrentAccountSigner(dAppKit);
+const update = updateAddressAliases({
+	client,
+	signer: wallet,
+	add: [hybridSigner],
+	remove: [wallet.toSuiAddress()],
+});
+
+const steps = await update.prepare(); // hybridSigner signs its personal message
+for (const { step, signer } of steps) {
+	const transaction = update[step]();
+	if (signer === wallet) {
+		const result = await dAppKit.signAndExecuteTransaction({
+			// Allow the alias calls for this transaction only.
+			transaction: await transaction.toJSON({ client, restrictedMoveCalls: [] }),
+		});
+		await client.waitForTransaction({ result });
+	} else {
+		// hybridSigner signs the removal.
+		const bytes = await transaction.build({ client, restrictedMoveCalls: [] });
+		const result = await client.core.executeTransaction({
+			transaction: bytes,
+			signatures: [(await signer.signTransaction(bytes)).signature],
+		});
+		await client.waitForTransaction({ result });
+	}
+}
+```
+
+Wait for each transaction before building the next. The wallet applies its own policy to
+`0x2::address_alias` calls and may refuse them.
+
+`run()` checks every signature it gets against the key its signer reported before submitting the
+transaction. When you submit the transactions yourself, as above, it can't: it only checks the key
+the wallet reports. `run()` also works with `CurrentAccountSigner`, which asks the wallet to sign
+and executes through `client`.
+
+## Limits
+
+- Enabling aliases is permanent. The account can't go back to only its own key.
+- Removing the account's own address retires its original key: it can no longer sign for the
+  account.
+- An account has at most 8 aliases. The limit counts the current aliases plus the ones being added,
+  before any removals.
+- The personal message proves a new signer controls its key, but not that validators accept its
+  signature scheme or that it can sign transactions. The new key is only proven onchain when it
+  signs the `remove` step. If it can't, the removal fails and the old key stays.
+- A failed update isn't resumed. Running the same update again fails on whatever already happened.
+  To finish, call the remaining step methods (`update.add()`, `update.remove()`) on the same update
+  and submit them yourself, or start a new update with what's left.
+
+Invalid input, a current signer that isn't an alias, a signer whose signatures don't match its
+reported key or don't verify, and failed transactions throw `AddressAliasError`.

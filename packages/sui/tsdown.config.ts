@@ -5,6 +5,7 @@ import { defineConfig } from 'tsdown';
 
 export default defineConfig({
 	entry: [
+		'src/aliases/index.ts',
 		'src/bcs/index.ts',
 		'src/client/index.ts',
 		'src/cryptography/index.ts',

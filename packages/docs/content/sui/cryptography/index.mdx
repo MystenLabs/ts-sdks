@@ -275,9 +275,8 @@ await client.verifySignature({
 });
 ```
 
-`client.getAddressAliases({ address })` returns an account's current alias set and the `objectId` of
-its alias set object. Pass `objectId` to `0x2::address_alias::add`, `remove` or `replace_all` to
-change the set; `0x2::address_alias::enable` creates it.
+`client.getAddressAliases({ address })` returns an account's current alias set. To change it, see
+[Updating Address Aliases](/sui/cryptography/address-aliases).
 
 To sign for an account with one of its aliases, wrap the alias's signer in an `AccountSigner`. Its
 `toSuiAddress()` returns the account's address, so the transaction's sender, and any SDK helper that

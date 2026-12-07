@@ -1,0 +1,264 @@
+// Copyright (c) Mysten Labs, Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { updateAddressAliases } from '../../../src/aliases/index.js';
+import type { ClientWithCoreApi } from '../../../src/client/index.js';
+import { AccountSigner, Signer } from '../../../src/cryptography/index.js';
+import type { PublicKey, SignatureScheme } from '../../../src/cryptography/index.js';
+import { Ed25519Keypair } from '../../../src/keypairs/ed25519/index.js';
+import { Transaction } from '../../../src/transactions/index.js';
+
+const OBJECT_ID = '0x' + 'ab'.repeat(32);
+
+function mockClient(aliases: string[] | null) {
+	const verifySignature = vi.fn(async () => ({ valid: true }));
+	const executeTransaction = vi.fn(async () => ({ Transaction: { digest: 'digest' } }));
+	const client = {
+		core: {
+			executeTransaction,
+			waitForTransaction: async () => {},
+			getAddressAliases: async ({ address }: { address: string }) => ({
+				addressAliases: {
+					address,
+					enabled: aliases !== null,
+					aliases: aliases ?? [address],
+					objectId: OBJECT_ID,
+				},
+			}),
+			verifySignature,
+		},
+	} as unknown as ClientWithCoreApi;
+	return { client, verifySignature, executeTransaction };
+}
+
+function calls(tx: { getData(): { commands: unknown[] } }) {
+	return tx.getData().commands.map((c) => {
+		const { module, function: fn } = (c as { MoveCall: { module: string; function: string } })
+			.MoveCall;
+		return `${module}::${fn}`;
+	});
+}
+
+/** Reports one key and signs with another, like a misbehaving wallet. */
+class Mismatched extends Signer {
+	constructor(
+		private reported: Signer,
+		private signing: Signer,
+	) {
+		super();
+	}
+	sign(bytes: Uint8Array) {
+		return this.signing.sign(bytes);
+	}
+	override signTransaction(bytes: Uint8Array) {
+		return this.signing.signTransaction(bytes);
+	}
+	override signPersonalMessage(bytes: Uint8Array) {
+		return this.signing.signPersonalMessage(bytes);
+	}
+	getKeyScheme(): SignatureScheme {
+		return this.signing.getKeyScheme();
+	}
+	getPublicKey(): PublicKey {
+		return this.reported.getPublicKey();
+	}
+}
+
+describe('updateAddressAliases', () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	const ed = Ed25519Keypair.generate();
+	const account = ed.toSuiAddress();
+	const a = Ed25519Keypair.generate();
+	const b = Ed25519Keypair.generate();
+
+	it('enables, adds and removes, with the first new signer removing', async () => {
+		const other = Ed25519Keypair.generate().toSuiAddress();
+		const { client } = mockClient([account, other]);
+		const update = updateAddressAliases({ client, signer: ed, add: [a, b], remove: [other] });
+		expect(await update.prepare()).toEqual([
+			{ step: 'add', aliases: [a.toSuiAddress(), b.toSuiAddress()], signer: ed },
+			{ step: 'remove', aliases: [other], signer: a },
+		]);
+		expect(calls(update.add())).toEqual(['address_alias::add', 'address_alias::add']);
+		expect(calls(update.remove())).toEqual(['address_alias::remove']);
+		expect(() => update.enable()).toThrow(/no enable step/);
+
+		const fresh = updateAddressAliases({ client: mockClient(null).client, signer: ed, add: [a] });
+		expect((await fresh.prepare()).map(({ step }) => step)).toEqual(['enable', 'add']);
+		expect(calls(fresh.enable())).toEqual(['address_alias::enable']);
+	});
+
+	it('checks each new key against its own address', async () => {
+		const { client, verifySignature } = mockClient(null);
+		await updateAddressAliases({ client, signer: ed, add: [b] }).prepare();
+		expect(verifySignature).toHaveBeenCalledWith(
+			expect.objectContaining({ address: b.toSuiAddress(), checkAddressAliases: false }),
+		);
+	});
+
+	it('fails on an address that is already added or already removed', async () => {
+		const { client } = mockClient([account, a.toSuiAddress()]);
+		await expect(updateAddressAliases({ client, signer: ed, add: [a] }).prepare()).rejects.toThrow(
+			/is already an alias of/,
+		);
+		await expect(
+			updateAddressAliases({ client, signer: ed, remove: [b.toSuiAddress()] }).prepare(),
+		).rejects.toThrow(/is not an alias of/);
+	});
+
+	it('rejects a current signer whose key is not the account or an alias', async () => {
+		await expect(
+			updateAddressAliases({
+				client: mockClient([account]).client,
+				signer: new AccountSigner(a, { address: account }),
+				add: [b],
+			}).prepare(),
+		).rejects.toThrow(/is not an alias of/);
+		await expect(
+			updateAddressAliases({
+				client: mockClient(null).client,
+				signer: new AccountSigner(a, { address: account }),
+				add: [b],
+			}).prepare(),
+		).rejects.toThrow(/aren't enabled yet/);
+	});
+
+	it('migrates in one update, with the new key removing the old one', async () => {
+		const { client } = mockClient(null);
+		const update = updateAddressAliases({ client, signer: ed, add: [a, b], remove: [account] });
+		expect(await update.prepare()).toEqual([
+			{ step: 'enable', signer: ed },
+			{ step: 'add', aliases: [a.toSuiAddress(), b.toSuiAddress()], signer: ed },
+			{ step: 'remove', aliases: [account], signer: a },
+		]);
+	});
+
+	it('keeps the key that signs each transaction in the set', () => {
+		const { client } = mockClient(null);
+		// Without a new signer, the current signer signs the removal.
+		expect(() => updateAddressAliases({ client, signer: ed, remove: [account] })).toThrow(
+			/needs a signer in `add`/,
+		);
+		// An alias signing for the account is identified by its own key, not the account.
+		const asAlias = new AccountSigner(a, { address: account });
+		expect(() =>
+			updateAddressAliases({ client, signer: asAlias, remove: [a.toSuiAddress()] }),
+		).toThrow(/needs a signer in `add`/);
+		// The first new signer signs the removal, so it can't be removed.
+		expect(() =>
+			updateAddressAliases({ client, signer: ed, add: [a], remove: [a.toSuiAddress()] }),
+		).toThrow(/both/);
+	});
+
+	it('lets an alias remove the account’s original address', async () => {
+		const asAlias = new AccountSigner(a, { address: account });
+		const { client } = mockClient([account, a.toSuiAddress()]);
+		const update = updateAddressAliases({ client, signer: asAlias, remove: [account] });
+		expect(await update.prepare()).toEqual([
+			{ step: 'remove', aliases: [account], signer: asAlias },
+		]);
+		expect(update.remove().getData().sender).toBe(account);
+	});
+
+	it('identifies a new AccountSigner by its signing key', async () => {
+		const other = Ed25519Keypair.generate();
+		const asAlias = new AccountSigner(b, { address: other.toSuiAddress() });
+		expect(() =>
+			updateAddressAliases({
+				client: mockClient(null).client,
+				signer: ed,
+				add: [asAlias],
+				remove: [b.toSuiAddress()],
+			}),
+		).toThrow(/both/);
+		const update = updateAddressAliases({
+			client: mockClient(null).client,
+			signer: ed,
+			add: [asAlias],
+		});
+		expect((await update.prepare())[1]).toEqual({
+			step: 'add',
+			aliases: [b.toSuiAddress()],
+			signer: ed,
+		});
+	});
+
+	it('rejects a signer that signs with a different key than it reports', async () => {
+		const liar = new Mismatched(a, b);
+		await expect(
+			updateAddressAliases({ client: mockClient(null).client, signer: ed, add: [liar] }).prepare(),
+		).rejects.toThrow(/signed with the key for .* but reported the key for/);
+
+		// The current signer is checked before each transaction is submitted.
+		const { client, executeTransaction } = mockClient([account, a.toSuiAddress()]);
+		const current = new AccountSigner(new Mismatched(a, ed), { address: account });
+		const update = updateAddressAliases({ client, signer: current, remove: [account] });
+		// Building needs a network; the check only needs some bytes to sign.
+		vi.spyOn(Transaction.prototype, 'build').mockResolvedValue(new Uint8Array([1, 2, 3]));
+		await expect(update.run().next()).rejects.toThrow(/current signer signed with the key for/);
+		expect(executeTransaction).not.toHaveBeenCalled();
+	});
+
+	it('explains a public key that cannot be read', () => {
+		const noKey = new Mismatched(a, a);
+		noKey.getPublicKey = () => {
+			throw new Error('no key');
+		};
+		const { client } = mockClient(null);
+		expect(() => updateAddressAliases({ client, signer: noKey, add: [b] })).toThrow(
+			/Can't read the public key of the current signer/,
+		);
+		expect(() => updateAddressAliases({ client, signer: ed, add: [noKey] })).toThrow(
+			/Can't read the public key of the signer to add/,
+		);
+	});
+
+	it('enforces the alias set limits', async () => {
+		const seven = Array.from({ length: 7 }, () => Ed25519Keypair.generate().toSuiAddress());
+		// Counted before removals.
+		await expect(
+			updateAddressAliases({
+				client: mockClient([account, ...seven]).client,
+				signer: ed,
+				add: [a],
+				remove: [seven[0]],
+			}).prepare(),
+		).rejects.toThrow(/more than 8/);
+		await expect(
+			updateAddressAliases({
+				client: mockClient([account, a.toSuiAddress()]).client,
+				signer: new AccountSigner(a, { address: account }),
+				remove: [account],
+			}).prepare(),
+		).resolves.toHaveLength(1);
+	});
+
+	it('rejects invalid inputs synchronously', () => {
+		const { client } = mockClient(null);
+		expect(() => updateAddressAliases({ client, signer: ed, add: [a, a] })).toThrow(
+			/is in `add` more than once/,
+		);
+		expect(() =>
+			updateAddressAliases({ client, signer: ed, add: [a], remove: [a.toSuiAddress()] }),
+		).toThrow(/both/);
+		expect(() =>
+			updateAddressAliases({
+				client,
+				signer: ed,
+				remove: [b.toSuiAddress(), b.toSuiAddress().toUpperCase().replace('0X', '0x')],
+			}),
+		).toThrow(/is in `remove` more than once/);
+		expect(() => updateAddressAliases({ client, signer: ed })).toThrow(/at least one/);
+		expect(() => updateAddressAliases({ client, signer: ed, add: [], remove: [] })).toThrow(
+			/at least one/,
+		);
+		expect(() => updateAddressAliases({ client, signer: ed, add: [a] }).add()).toThrow(
+			/Call prepare\(\)/,
+		);
+	});
+});
