@@ -66,7 +66,10 @@ signer is identified by the key it signs with, not by `toSuiAddress()`.
 `prepare()` checks the update and returns its steps, and `enable()`, `add()` and `remove()` return
 each step's transaction. Transactions that call `0x2::address_alias` are
 [restricted](/sui/transactions/reference#restricted-move-calls), so allow them when you build or
-serialize these transactions:
+serialize these transactions.
+
+This example is an account's first migration: the wallet's account has no aliases yet, so its
+address is its original key's address, and removing it retires that key.
 
 ```typescript
 import { updateAddressAliases } from '@mysten/sui/aliases';
@@ -77,42 +80,50 @@ import type { DAppKit } from '@mysten/dapp-kit-core';
 
 declare const dAppKit: DAppKit, client: SuiGrpcClient, hybridSigner: Signer;
 
+const account = dAppKit.stores.$connection.get().account!;
 const wallet = new CurrentAccountSigner(dAppKit);
 const update = updateAddressAliases({
 	client,
 	signer: wallet,
 	add: [hybridSigner],
-	remove: [wallet.toSuiAddress()],
+	remove: [account.address], // retires the account's original key
 });
 
 const steps = await update.prepare(); // hybridSigner signs its personal message
 for (const { step, signer } of steps) {
 	const transaction = update[step]();
+	let result;
 	if (signer === wallet) {
-		const result = await dAppKit.signAndExecuteTransaction({
+		result = await dAppKit.signAndExecuteTransaction({
 			// Allow the alias calls for this transaction only.
 			transaction: await transaction.toJSON({ client, restrictedMoveCalls: [] }),
 		});
-		await client.waitForTransaction({ result });
 	} else {
 		// hybridSigner signs the removal.
 		const bytes = await transaction.build({ client, restrictedMoveCalls: [] });
-		const result = await client.core.executeTransaction({
+		result = await client.core.executeTransaction({
 			transaction: bytes,
 			signatures: [(await signer.signTransaction(bytes)).signature],
 		});
-		await client.waitForTransaction({ result });
 	}
+	if (result.FailedTransaction) {
+		throw new Error(`${step} failed: ${result.FailedTransaction.status.error?.message}`);
+	}
+	// The next step's build needs this one's changes.
+	await client.waitForTransaction({ result });
 }
 ```
 
-Wait for each transaction before building the next. The wallet applies its own policy to
-`0x2::address_alias` calls and may refuse them.
+The wallet applies its own policy to `0x2::address_alias` calls and may refuse them.
 
-`run()` checks every signature it gets against the key its signer reported before submitting the
-transaction. When you submit the transactions yourself, as above, it can't: it only checks the key
-the wallet reports. `run()` also works with `CurrentAccountSigner`, which asks the wallet to sign
-and executes through `client`.
+Once an account has aliases, its address is no longer any one key's address. In later updates,
+identify a key by its own address, for example `signer.getPublicKey().toSuiAddress()`.
+
+Only `run()` enforces the full guarantee. Before submitting each transaction, it checks that the
+signature was made with the key its signer reported. When you submit the transactions yourself, the
+SDK can't see which key the wallet signed with: a wallet that reports one key and signs with another
+could remove the key it signs with. `run()` also works with `CurrentAccountSigner`, which asks the
+wallet to sign and executes through `client`.
 
 ## Limits
 

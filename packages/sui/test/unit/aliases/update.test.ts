@@ -9,6 +9,7 @@ import { AccountSigner, Signer } from '../../../src/cryptography/index.js';
 import type { PublicKey, SignatureScheme } from '../../../src/cryptography/index.js';
 import { Ed25519Keypair } from '../../../src/keypairs/ed25519/index.js';
 import { Transaction } from '../../../src/transactions/index.js';
+import { toZkLoginPublicIdentifier } from '../../../src/zklogin/index.js';
 
 const OBJECT_ID = '0x' + 'ab'.repeat(32);
 
@@ -39,6 +40,22 @@ function calls(tx: { getData(): { commands: unknown[] } }) {
 			.MoveCall;
 		return `${module}::${fn}`;
 	});
+}
+
+/** Has a key but can't sign; enough for the checks before any signature. */
+class KeyOnly extends Signer {
+	constructor(private key: PublicKey) {
+		super();
+	}
+	sign(): Promise<Uint8Array<ArrayBuffer>> {
+		throw new Error('not used');
+	}
+	getKeyScheme(): SignatureScheme {
+		return 'ZkLogin';
+	}
+	getPublicKey(): PublicKey {
+		return this.key;
+	}
 }
 
 /** Reports one key and signs with another, like a misbehaving wallet. */
@@ -229,13 +246,86 @@ describe('updateAddressAliases', () => {
 				remove: [seven[0]],
 			}).prepare(),
 		).rejects.toThrow(/more than 8/);
+		// Exactly 8 is allowed.
 		await expect(
 			updateAddressAliases({
-				client: mockClient([account, a.toSuiAddress()]).client,
-				signer: new AccountSigner(a, { address: account }),
-				remove: [account],
+				client: mockClient([account, ...seven.slice(1)]).client,
+				signer: ed,
+				add: [a],
 			}).prepare(),
 		).resolves.toHaveLength(1);
+	});
+
+	it('matches both address forms of a zkLogin key', async () => {
+		const legacy = toZkLoginPublicIdentifier(1n, 'https://accounts.google.com', {
+			legacyAddress: true,
+		});
+		const current = toZkLoginPublicIdentifier(1n, 'https://accounts.google.com', {
+			legacyAddress: false,
+		});
+		expect(legacy.toSuiAddress()).not.toBe(current.toSuiAddress());
+		const { client } = mockClient(null);
+
+		expect(() =>
+			updateAddressAliases({
+				client,
+				signer: ed,
+				add: [new KeyOnly(legacy), new KeyOnly(current)],
+			}),
+		).toThrow(/is in `add` more than once/);
+		expect(() =>
+			updateAddressAliases({
+				client,
+				signer: ed,
+				add: [new KeyOnly(legacy)],
+				remove: [current.toSuiAddress()],
+			}),
+		).toThrow(/both/);
+
+		// The set holds one form; the current signer's key has the other.
+		const zkSigner = new AccountSigner(new KeyOnly(legacy), { address: account });
+		const enabled = mockClient([account, current.toSuiAddress()]).client;
+		expect(
+			await updateAddressAliases({ client: enabled, signer: zkSigner, add: [a] }).prepare(),
+		).toEqual([{ step: 'add', aliases: [a.toSuiAddress()], signer: zkSigner }]);
+		expect(() =>
+			updateAddressAliases({ client: enabled, signer: zkSigner, remove: [current.toSuiAddress()] }),
+		).toThrow(/needs a signer in `add`/);
+	});
+
+	it('refuses a remove signed with a different key than the proof message', async () => {
+		const other = Ed25519Keypair.generate().toSuiAddress();
+		const { client, executeTransaction } = mockClient([account, other]);
+		// Signs the proof message with its reported key, then transactions with another key.
+		const switcher = new Mismatched(a, b);
+		switcher.signPersonalMessage = (bytes) => a.signPersonalMessage(bytes);
+		vi.spyOn(Transaction.prototype, 'build').mockResolvedValue(new Uint8Array([1, 2, 3]));
+		const steps: string[] = [];
+		await expect(async () => {
+			for await (const { step } of updateAddressAliases({
+				client,
+				signer: ed,
+				add: [switcher],
+				remove: [other],
+			}).run()) {
+				steps.push(step);
+			}
+		}).rejects.toThrow(/first signer in `add` signed with the key for/);
+		expect(steps).toEqual(['add']);
+		expect(executeTransaction).toHaveBeenCalledTimes(1);
+	});
+
+	it('reports a step that executed when waiting for it fails', async () => {
+		const { client } = mockClient([account]);
+		(client.core as { waitForTransaction: unknown }).waitForTransaction = async () => {
+			throw new Error('timed out');
+		};
+		vi.spyOn(Transaction.prototype, 'build').mockResolvedValue(new Uint8Array([1, 2, 3]));
+		await expect(
+			updateAddressAliases({ client, signer: ed, add: [a] })
+				.run()
+				.next(),
+		).rejects.toThrow(/The add transaction digest succeeded, but waiting for it failed/);
 	});
 
 	it('rejects invalid inputs synchronously', () => {

@@ -117,13 +117,15 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 	}
 	const duplicate = toRemove.find((a, i) => toRemove.indexOf(a) !== i);
 	if (duplicate) throw new AddressAliasError(`${duplicate} is in \`remove\` more than once`);
+	// Compared by key, not address: a zkLogin key has two address forms.
 	const seen = new Set<string>();
 	for (const { alias, publicKey } of newSigners) {
-		if (seen.has(alias)) throw new AddressAliasError(`${alias} is in \`add\` more than once`);
+		const key = publicKey.toSuiPublicKey();
+		if (seen.has(key)) throw new AddressAliasError(`${alias} is in \`add\` more than once`);
 		if (toRemove.some((a) => publicKey.verifyAddress(a))) {
 			throw new AddressAliasError(`${alias} is in both \`add\` and \`remove\``);
 		}
-		seen.add(alias);
+		seen.add(key);
 	}
 	// Every transaction is signed by a key that is still an alias after it executes. The first new
 	// signer signs `remove` (and isn't in `remove`, checked above); without one, the current signer
@@ -236,8 +238,11 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 
 	async function* run({ signal }: { signal?: AbortSignal } = {}) {
 		for (const { step, signer: stepSigner } of steps ?? (await prepare({ signal }))) {
+			// `build()` takes no signal, so check it before building and signing.
+			signal?.throwIfAborted();
 			// These transactions only make the alias calls built here, so allow restricted calls.
 			const bytes = await builders[step]().build({ client, restrictedMoveCalls: [] });
+			signal?.throwIfAborted();
 			const { signature } = await stepSigner.signTransaction(bytes);
 			// The checks against `remove` used the reported key, so it must be the key that signed.
 			const byNewSigner = step === 'remove' && newSigners.length > 0;
@@ -256,9 +261,17 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 					`The ${step} transaction ${result.FailedTransaction.digest} failed: ${result.FailedTransaction.status.error?.message}`,
 				);
 			}
+			const { digest } = result.Transaction;
 			// The next step's build needs this one's changes.
-			await client.core.waitForTransaction({ result, signal });
-			yield { step, digest: result.Transaction.digest };
+			try {
+				await client.core.waitForTransaction({ result, signal });
+			} catch (cause) {
+				throw new AddressAliasError(
+					`The ${step} transaction ${digest} succeeded, but waiting for it failed`,
+					{ cause },
+				);
+			}
+			yield { step, digest };
 		}
 	}
 
