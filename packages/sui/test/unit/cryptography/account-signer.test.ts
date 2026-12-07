@@ -7,7 +7,10 @@ import { AccountSigner } from '../../../src/cryptography/index.js';
 import { Ed25519Keypair } from '../../../src/keypairs/ed25519/index.js';
 import { MLDSA65Keypair } from '../../../src/keypairs/mldsa65/index.js';
 import { MultiSigPublicKey, MultiSigSigner } from '../../../src/multisig/index.js';
-import { isValidPersonalMessageSignature } from '../../../src/verify/index.js';
+import {
+	isValidPersonalMessageSignature,
+	isValidTransactionSignature,
+} from '../../../src/verify/index.js';
 
 describe('AccountSigner', () => {
 	const account = Ed25519Keypair.generate().toSuiAddress();
@@ -49,13 +52,19 @@ describe('AccountSigner', () => {
 			address: account,
 		});
 
+		const options = { offline: true as const, address: publicKey.toSuiAddress() };
 		const { signature } = await signer.signPersonalMessage(message);
-		expect(
-			await isValidPersonalMessageSignature(message, signature, {
-				offline: true,
-				address: publicKey.toSuiAddress(),
-			}),
-		).toBe(true);
+		expect(await isValidPersonalMessageSignature(message, signature, options)).toBe(true);
+
+		const transaction = await signer.signTransaction(message);
+		expect(await isValidTransactionSignature(message, transaction.signature, options)).toBe(true);
+	});
+
+	it('rejects an invalid address', () => {
+		const key = Ed25519Keypair.generate();
+		for (const address of ['', 'not-an-address', `0x${'1'.repeat(65)}`]) {
+			expect(() => new AccountSigner(key, { address })).toThrow('Invalid account address');
+		}
 	});
 
 	it('passes signWithIntent to the wrapped signer', async () => {

@@ -1,7 +1,7 @@
 // Copyright (c) Mysten Labs, Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-import { normalizeSuiAddress } from '../utils/sui-types.js';
+import { isValidSuiAddress, normalizeSuiAddress } from '../utils/sui-types.js';
 import type { IntentScope } from './intent.js';
 import type { PublicKey } from './publickey.js';
 import type { SignatureScheme } from './signature-scheme.js';
@@ -18,6 +18,9 @@ export class AccountSigner extends Signer {
 
 	constructor(signer: Signer, { address }: { address: string }) {
 		super();
+		if (!address || !isValidSuiAddress(normalizeSuiAddress(address))) {
+			throw new Error(`Invalid account address: ${address}`);
+		}
 		this.#signer = signer;
 		this.#address = normalizeSuiAddress(address);
 	}
@@ -34,12 +37,12 @@ export class AccountSigner extends Signer {
 		return this.#signer.getPublicKey();
 	}
 
+	// Every signing method is delegated, not just `sign`: ZkLoginSigner and PasskeyKeypair override
+	// `signWithIntent`, and MultiSigSigner overrides `signTransaction` and `signPersonalMessage`.
 	override sign(bytes: Uint8Array) {
 		return this.#signer.sign(bytes);
 	}
 
-	// Delegated so signers that build their own signatures, like zkLogin, passkey and multisig
-	// signers, keep working.
 	override signWithIntent(bytes: Uint8Array, intent: IntentScope) {
 		return this.#signer.signWithIntent(bytes, intent);
 	}

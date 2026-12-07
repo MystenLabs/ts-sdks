@@ -299,6 +299,9 @@ const signer = new AccountSigner(aliasSigner, { address: accountAddress });
 await signer.signAndExecuteTransaction({ transaction, client });
 ```
 
+Wrap signers that hold the alias's key, like key pairs and KMS signers. Wallet signers such as dApp
+Kit's `CurrentAccountSigner` already return the connected account's address, so don't wrap them.
+
 ## Choosing an implementation
 
 - **[Key pairs](/sui/cryptography/keypairs)**: `Ed25519Keypair`, `Secp256k1Keypair`,

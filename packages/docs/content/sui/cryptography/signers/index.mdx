@@ -70,7 +70,8 @@ For the AWS and GCP signers, the curve of the underlying KMS key determines the 
 
 ## Other Signer implementations
 
-Two more `Signer` implementations live in `@mysten/sui` itself rather than in a standalone package:
+Three more `Signer` implementations live in `@mysten/sui` itself rather than in a standalone
+package:
 
 - **[Passkey](/sui/cryptography/signers/passkey)**: sign with a WebAuthn passkey (biometric or
   platform authenticator) through `PasskeyKeypair`.
@@ -78,6 +79,8 @@ Two more `Signer` implementations live in `@mysten/sui` itself rather than in a 
   keys under a configurable threshold with `MultiSigPublicKey`. Its `getSigner` method returns a
   `MultiSigSigner` you can use anywhere a keypair works. The underlying keys can be keypairs, KMS
   signers, passkeys, or zkLogin identifiers.
+- **[`AccountSigner`](/sui/cryptography#address-aliases)**: signs for an account with the key of one
+  of its address aliases, so the account is the sender.
 
 ## Shared interface
 
