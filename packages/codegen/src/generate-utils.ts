@@ -54,9 +54,11 @@ export function getUtilsContent(
 	const pieces = PIECES.filter((piece) => included.has(piece.name));
 
 	const useDefault = !errorClass || errorClass.name === 'Error';
-	const errorImport = useDefault
-		? ''
-		: `import { ${errorClass.name} } from ${JSON.stringify(errorClass.source)};\n`;
+	const usesError = pieces.some((piece) => piece.code.includes(ERROR_CLASS_SENTINEL));
+	const errorImport =
+		useDefault || !usesError
+			? ''
+			: `import { ${errorClass.name} } from ${JSON.stringify(errorClass.source)};\n`;
 	const errorName = useDefault ? 'Error' : errorClass.name;
 
 	const imports = (Object.keys(SDK_IMPORTS) as SdkSubpath[]).flatMap((subpath) => {

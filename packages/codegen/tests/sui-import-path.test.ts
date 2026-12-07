@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { generateFromPackageSummary } from '../src/index.js';
 import { getUtilsContent } from '../src/generate-utils.js';
+import { configSchema, sdkModuleResolver } from '../src/config.js';
 import type { PackageConfig } from '../src/config.js';
 
 const FIXTURE_PATH = join(__dirname, 'move/testpkg');
@@ -80,6 +81,7 @@ describe('suiImportPath and pruneUtils', () => {
 	it('emits only the helpers the generated code imports when pruneUtils is set', async () => {
 		const { utils } = await generate({
 			pruneUtils: true,
+			utilsHelpers: new Set(),
 			generate: { modules: { counter: { functions: ['set_value'], types: false } } },
 		});
 		expect(utils).toContain('export function normalizeMoveArguments(');
@@ -122,6 +124,40 @@ describe('suiImportPath and pruneUtils', () => {
 		expect(utils).toContain('export class MoveStruct<');
 		expect(utils).toContain('export function normalizeMoveArguments(');
 	});
+
+	it('requires a shared helper set with pruneUtils', async () => {
+		await expect(generate({ pruneUtils: true })).rejects.toThrow(/pruneUtils needs utilsHelpers/);
+	});
+
+	it('imports a custom error class only when a kept helper uses it', () => {
+		const errorClass = { name: 'CustomError', source: './errors.js' };
+		expect(getUtilsContent(errorClass, { helpers: ['RawTransactionArgument'] })).not.toContain(
+			'CustomError',
+		);
+		expect(getUtilsContent(errorClass, { helpers: ['normalizeMoveArguments'] })).toContain(
+			'import { CustomError } from "./errors.js"',
+		);
+	});
+
+	it.each(['', '@mysten/sui/', './src/', '/abs/src', 'src/lib', 'Not A Package'])(
+		'rejects suiImportPath %j',
+		(suiImportPath) => {
+			expect(() => sdkModuleResolver({ suiImportPath })).toThrow(/Invalid suiImportPath/);
+			expect(configSchema.safeParse({ output: './out', packages: [], suiImportPath }).success).toBe(
+				false,
+			);
+		},
+	);
+
+	it.each(['@mysten/sui', 'sui-sdk', './src', '../sui/src', '.', '..'])(
+		'accepts suiImportPath %j',
+		(suiImportPath) => {
+			expect(() => sdkModuleResolver({ suiImportPath })).not.toThrow();
+			expect(configSchema.safeParse({ output: './out', packages: [], suiImportPath }).success).toBe(
+				true,
+			);
+		},
+	);
 
 	it('rejects unknown helpers', () => {
 		expect(() => getUtilsContent(undefined, { helpers: ['nope'] })).toThrow(/Unknown utils helper/);

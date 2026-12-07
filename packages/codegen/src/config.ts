@@ -3,7 +3,7 @@
 
 import { isValidNamedPackage, isValidSuiObjectId, normalizeSuiObjectId } from '@mysten/sui/utils';
 import { cosmiconfig } from 'cosmiconfig';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import * as z from 'zod/v4';
 
 export const globalFunctionsOptionSchema = z.union([
@@ -246,7 +246,13 @@ export const configSchema = z.object({
 	 * is imported relatively, as `../../transactions/index.js`. Use it for code generated inside
 	 * `@mysten/sui` itself.
 	 */
-	suiImportPath: z.string().optional(),
+	suiImportPath: z
+		.string()
+		.refine((value) => !invalidSuiImportPath(value), {
+			message:
+				'suiImportPath must be a relative path or an npm package name, with no trailing slash',
+		})
+		.optional(),
 	/**
 	 * Emit only the helpers in `utils/index.ts` that the generated modules import, plus the
 	 * helpers those use. Hand-written code importing other helpers from `utils` loses them.
@@ -292,6 +298,14 @@ export async function loadConfig(): Promise<
 	return { ...configSchema.parse(config.config), configDir: dirname(config.filepath) };
 }
 
+const RELATIVE_PATH = /^\.\.?(\/|$)/;
+const PACKAGE_NAME = /^(@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/;
+
+function invalidSuiImportPath(value: string) {
+	if (value.endsWith('/')) return true;
+	return !RELATIVE_PATH.test(value) && !PACKAGE_NAME.test(value);
+}
+
 /**
  * Import specifier for a `@mysten/sui` subpath under the `suiImportPath` option. A relative
  * `suiImportPath` gives an absolute file path, which the file builder turns into a relative import.
@@ -305,7 +319,12 @@ export function sdkModuleResolver({
 	configDir?: string;
 	importExtension?: ImportExtension;
 }): (subpath: string) => string {
-	if (!suiImportPath.startsWith('.') && !isAbsolute(suiImportPath)) {
+	if (invalidSuiImportPath(suiImportPath)) {
+		throw new Error(
+			`Invalid suiImportPath ${JSON.stringify(suiImportPath)}: use a relative path (./ or ../) or an npm package name, with no trailing slash`,
+		);
+	}
+	if (!RELATIVE_PATH.test(suiImportPath)) {
 		return (subpath) => `${suiImportPath}/${subpath}`;
 	}
 	const root = resolve(configDir, suiImportPath);

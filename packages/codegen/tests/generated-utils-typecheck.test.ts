@@ -20,8 +20,12 @@ describe('generated utils/index.ts typechecks', () => {
 	// runs ~700ms locally but pushes past vitest's 5s default on CI. Give it room.
 	// Each pruned variant must also compile with no unused imports, which checks that every helper
 	// declares the SDK imports and other helpers it uses.
-	const variants: [string, string | undefined][] = [
+	// A custom error class, imported only when a kept helper throws.
+	const errorClass = { name: 'CustomError', source: './__generated_utils_error.js' };
+	const variants: [string, string | undefined, typeof errorClass?][] = [
 		['all', undefined],
+		['all_custom_error', undefined, errorClass],
+		['RawTransactionArgument_custom_error', 'RawTransactionArgument', errorClass],
 		...[
 			'RawTransactionArgument',
 			'GetOptions',
@@ -41,9 +45,11 @@ describe('generated utils/index.ts typechecks', () => {
 		const tempPaths = variants.map(([name]) =>
 			join(__dirname, `__generated_utils_typecheck_${name}.ts`),
 		);
+		const errorPath = join(__dirname, '__generated_utils_error.ts');
+		await writeFile(errorPath, 'export class CustomError extends Error {}\n');
 		await Promise.all(
-			variants.map(([, helper], i) =>
-				writeFile(tempPaths[i], getUtilsContent(undefined, helper ? { helpers: [helper] } : {})),
+			variants.map(([, helper, error], i) =>
+				writeFile(tempPaths[i], getUtilsContent(error, helper ? { helpers: [helper] } : {})),
 			),
 		);
 
@@ -88,7 +94,7 @@ describe('generated utils/index.ts typechecks', () => {
 				[],
 			);
 		} finally {
-			await Promise.all(tempPaths.map((path) => rm(path, { force: true })));
+			await Promise.all([...tempPaths, errorPath].map((path) => rm(path, { force: true })));
 		}
 	});
 });

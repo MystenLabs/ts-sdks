@@ -44,7 +44,7 @@ export async function generateFromPackageSummary({
 	configDir,
 	suiImportPath,
 	pruneUtils = false,
-	utilsHelpers = new Set(),
+	utilsHelpers,
 }: {
 	package: PackageConfig;
 	prune: boolean;
@@ -69,11 +69,18 @@ export async function generateFromPackageSummary({
 	/** See the `pruneUtils` config option. */
 	pruneUtils?: boolean;
 	/**
-	 * Utils helpers imported so far in this codegen run. Share one set across the calls of a run
-	 * that write to the same `outputDir`, so a pruned utils file covers every package.
+	 * Utils helpers imported so far in this codegen run. Required with `pruneUtils`: share one set
+	 * across the calls of a run that write to the same `outputDir`, so a pruned utils file covers
+	 * every package.
 	 */
 	utilsHelpers?: Set<string>;
 }) {
+	if (pruneUtils && !utilsHelpers) {
+		throw new Error(
+			'pruneUtils needs utilsHelpers: pass one Set shared by every call that writes to the same outputDir',
+		);
+	}
+	utilsHelpers ??= new Set();
 	const sdkModule = sdkModuleResolver({ suiImportPath, configDir, importExtension });
 	const utilsModule = `~outputRoot/utils/index${importExtension}`;
 	if (!pkg.path) {
