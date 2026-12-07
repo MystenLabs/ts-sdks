@@ -33,4 +33,6 @@ export {
 	encodeSuiPrivateKey,
 } from './keypair.js';
 
+export { AccountSigner } from './account-signer.js';
+
 export { PublicKey } from './publickey.js';

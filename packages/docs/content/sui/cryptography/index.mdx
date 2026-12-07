@@ -279,6 +279,26 @@ await client.verifySignature({
 its alias set object. Pass `objectId` to `0x2::address_alias::add`, `remove` or `replace_all` to
 change the set; `0x2::address_alias::enable` creates it.
 
+To sign for an account with one of its aliases, wrap the alias's signer in an `AccountSigner`. Its
+`toSuiAddress()` returns the account's address, so the transaction's sender, and any SDK helper that
+reads the signer's address, uses the account rather than the alias. `getPublicKey()` returns the
+alias's key.
+
+```typescript
+import { AccountSigner } from '@mysten/sui/cryptography';
+import type { Signer } from '@mysten/sui/cryptography';
+import type { SuiGrpcClient } from '@mysten/sui/grpc';
+import type { Transaction } from '@mysten/sui/transactions';
+
+declare const client: SuiGrpcClient,
+	aliasSigner: Signer,
+	accountAddress: string,
+	transaction: Transaction;
+
+const signer = new AccountSigner(aliasSigner, { address: accountAddress });
+await signer.signAndExecuteTransaction({ transaction, client });
+```
+
 ## Choosing an implementation
 
 - **[Key pairs](/sui/cryptography/keypairs)**: `Ed25519Keypair`, `Secp256k1Keypair`,
