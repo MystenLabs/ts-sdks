@@ -24,7 +24,8 @@ export class MultiSigSigner extends Signer {
 		}));
 
 		for (const signer of signers) {
-			const address = signer.toSuiAddress();
+			// Match on the signer's key: its `toSuiAddress()` can be an account it signs for as an alias.
+			const address = signer.getPublicKey().toSuiAddress();
 			if (uniqueKeys.has(address)) {
 				throw new Error(`Can't create MultiSigSigner with duplicate signers`);
 			}
