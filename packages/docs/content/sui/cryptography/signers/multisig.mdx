@@ -6,6 +6,7 @@ keywords:
   - multi-signature
   - MultiSigPublicKey
   - threshold
+  - ML-DSA-65
   - cryptography
   - Sui
   - signing
@@ -134,6 +135,33 @@ const message = new TextEncoder().encode('hello world');
 const { signature } = await signer.signPersonalMessage(message);
 const isValid = await multiSigPublicKey.verifyPersonalMessage(message, signature);
 ```
+
+## Multisig with ML-DSA-65
+
+An `MLDSA65PublicKey` works as a multisig member like any other public key. The following example
+creates a 2-of-2 multisig that needs both an Ed25519 signature and an ML-DSA-65 signature:
+
+```typescript
+import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519';
+import { MLDSA65Keypair } from '@mysten/sui/keypairs/mldsa65';
+import { MultiSigPublicKey, MultiSigSigner } from '@mysten/sui/multisig';
+
+const edKeypair = new Ed25519Keypair();
+const pqKeypair = MLDSA65Keypair.generate();
+
+const multiSigPublicKey = MultiSigPublicKey.fromPublicKeys({
+	threshold: 2,
+	publicKeys: [
+		{ publicKey: edKeypair.getPublicKey(), weight: 1 },
+		{ publicKey: pqKeypair.getPublicKey(), weight: 1 },
+	],
+});
+
+const signer = new MultiSigSigner(multiSigPublicKey, [edKeypair, pqKeypair]);
+```
+
+Each ML-DSA-65 member adds a 1,952-byte public key and a 3,309-byte signature to the transaction, so
+keep the transaction size limit in mind when you add several ML-DSA-65 members.
 
 ## Multisig with zkLogin
 

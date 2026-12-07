@@ -162,6 +162,7 @@ import { decodeSuiPrivateKey } from '@mysten/sui/cryptography';
 import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519';
 import { Secp256r1Keypair } from '@mysten/sui/keypairs/secp256r1';
 import { Secp256k1Keypair } from '@mysten/sui/keypairs/secp256k1';
+import { MLDSA65Keypair } from '@mysten/sui/keypairs/mldsa65';
 
 const encoded = 'suiprivkey1qzse89atw7d3zum8ujep76d2cxmgduyuast0y9fu23xcl0mpafgkktllhyc';
 const { scheme, secretKey } = decodeSuiPrivateKey(encoded);
@@ -177,6 +178,9 @@ switch (scheme) {
 		break;
 	case 'Secp256k1':
 		keypair = Secp256k1Keypair.fromSecretKey(secretKey);
+		break;
+	case 'MLDSA65':
+		keypair = MLDSA65Keypair.fromSecretKey(secretKey);
 		break;
 	default:
 		throw new Error(`Unsupported key pair scheme: ${scheme}`);

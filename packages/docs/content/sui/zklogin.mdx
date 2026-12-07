@@ -53,6 +53,9 @@ import { getZkLoginSignature } from '@mysten/sui/zklogin';
 const serializedSignature = await getZkLoginSignature({ inputs, maxEpoch, userSignature });
 ```
 
+The ephemeral key that produces `userSignature` must be Ed25519, Secp256k1, or Secp256r1. Validators
+reject zkLogin signatures from any other ephemeral key scheme, including ML-DSA-65.
+
 To compute the address for a given address seed and iss you can use `computeZkLoginAddressFromSeed`
 
 ```typescript
