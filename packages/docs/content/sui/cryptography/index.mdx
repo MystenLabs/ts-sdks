@@ -282,8 +282,8 @@ change the set; `0x2::address_alias::enable` creates it.
 ## Choosing an implementation
 
 - **[Key pairs](/sui/cryptography/keypairs)**: `Ed25519Keypair`, `Secp256k1Keypair`,
-  `Secp256r1Keypair`, and `MLDSA65Keypair` hold the private key in process. The easiest option
-  when you manage the secret key yourself. Covers deriving keypairs from mnemonics and secret keys.
+  `Secp256r1Keypair`, and `MLDSA65Keypair` hold the private key in process. The easiest option when
+  you manage the secret key yourself. Covers deriving keypairs from mnemonics and secret keys.
 - **[Signers](/sui/cryptography/signers)**: other implementations of the `Signer` interface,
   including signer packages that keep the private key outside your application — cloud KMS
   ([AWS](/sui/cryptography/signers/aws-kms), [GCP](/sui/cryptography/signers/gcp-kms)), a
