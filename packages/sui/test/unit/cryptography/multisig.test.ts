@@ -11,7 +11,7 @@ import {
 	parseSerializedSignature,
 	SIGNATURE_SCHEME_TO_FLAG,
 } from '../../../src/cryptography/index.js';
-import { SignatureWithBytes } from '../../../src/cryptography/keypair.js';
+import { SignatureWithBytes, Signer } from '../../../src/cryptography/keypair.js';
 import { PublicKey } from '../../../src/cryptography/publickey.js';
 import { Ed25519Keypair, Ed25519PublicKey } from '../../../src/keypairs/ed25519/index.js';
 import { Secp256k1Keypair } from '../../../src/keypairs/secp256k1/index.js';
@@ -1083,5 +1083,51 @@ describe('MultisigKeypair', () => {
 		expect(() => publicKey.getSigner(k2)).toThrow(
 			new Error(`Signer ${pk2.toSuiAddress()} is not part of the MultiSig public key`),
 		);
+	});
+
+	test('matches signers by key, not by toSuiAddress()', async () => {
+		// A signer for an account it signs for through an address alias.
+		class AliasSigner extends Ed25519Keypair {
+			override toSuiAddress() {
+				return new Ed25519Keypair().toSuiAddress();
+			}
+		}
+		const signer = new AliasSigner();
+		const publicKey = MultiSigPublicKey.fromPublicKeys({
+			threshold: 1,
+			publicKeys: [{ publicKey: signer.getPublicKey(), weight: 1 }],
+		});
+
+		expect(() => new MultiSigSigner(publicKey, [signer])).not.toThrow();
+	});
+
+	test('accepts a legacy zkLogin signer for a zkLogin member', async () => {
+		const seed = BigInt(
+			'380704556853533152350240698167704405529973457670972223618755249929828551006',
+		);
+		const iss = 'https://accounts.google.com';
+		const legacy = toZkLoginPublicIdentifier(seed, iss, { legacyAddress: true });
+		class LegacyZkLoginSigner extends Signer {
+			sign(): never {
+				throw new Error('not used');
+			}
+			getKeyScheme() {
+				return 'ZkLogin' as const;
+			}
+			getPublicKey() {
+				return legacy;
+			}
+		}
+		const publicKey = MultiSigPublicKey.fromPublicKeys({
+			threshold: 1,
+			publicKeys: [
+				{
+					publicKey: toZkLoginPublicIdentifier(seed, iss, { legacyAddress: false }),
+					weight: 1,
+				},
+			],
+		});
+
+		expect(() => new MultiSigSigner(publicKey, [new LegacyZkLoginSigner()])).not.toThrow();
 	});
 });

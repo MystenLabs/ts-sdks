@@ -9,6 +9,7 @@ import type { Transaction } from '@mysten/sui/transactions';
 import { normalizeSuiAddress, toBase64 } from '@mysten/sui/utils';
 import { publicKeyFromSuiBytes } from '@mysten/sui/verify';
 import type { TransactionResultWithEffects } from './transaction-result.js';
+import { resolveSigningAccount } from './wallets.js';
 
 /**
  * A `Signer` for the connected wallet account. Signing goes through the wallet.
@@ -27,13 +28,7 @@ export class CurrentAccountSigner<TNetworks extends Networks = Networks> extends
 	}
 
 	#getAccount() {
-		const { account } = this.#dAppKit.stores.$connection.get();
-
-		if (!account) {
-			throw new Error('No account is connected.');
-		}
-
-		return account;
+		return resolveSigningAccount(this.#dAppKit.stores.$connection.get());
 	}
 
 	override toSuiAddress(): string {

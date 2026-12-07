@@ -85,8 +85,8 @@ Because every signer extends `Signer`, the signing API is identical regardless o
 held; only the way you construct the signer differs:
 
 ```typescript
-// Derive the address
-const address = signer.getPublicKey().toSuiAddress();
+// The address the signer signs for
+const address = signer.toSuiAddress();
 
 // Sign a personal message
 const message = new TextEncoder().encode('hello world');

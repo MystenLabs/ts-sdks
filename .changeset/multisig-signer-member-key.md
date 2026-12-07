@@ -2,4 +2,4 @@
 '@mysten/sui': patch
 ---
 
-`MultiSigSigner` matches member signers by their public key instead of `toSuiAddress()`, so a signer whose address is an account it signs for as an alias can be a member.
+`MultiSigSigner` matches member signers by their public key instead of their address. A signer whose `toSuiAddress()` is an account it signs for as an alias, or a legacy-address zkLogin signer, can now be a member.

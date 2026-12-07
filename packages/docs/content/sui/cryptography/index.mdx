@@ -78,10 +78,15 @@ On top of those, `Signer` provides the methods you typically call:
 
 | Method                        | Description                                      |
 | ----------------------------- | ------------------------------------------------ |
-| `toSuiAddress()`              | The Sui address derived from the public key      |
+| `toSuiAddress()`              | The address the signer signs for (see below)     |
 | `signTransaction(bytes)`      | Signs transaction bytes with the correct intent  |
 | `signPersonalMessage(bytes)`  | Signs a personal message                         |
 | `signAndExecuteTransaction()` | Signs and submits a transaction through a client |
+
+`toSuiAddress()` is usually the address derived from the public key. A signer for an account that
+signs through an [address alias](#address-aliases), such as dApp Kit's `CurrentAccountSigner`,
+returns the account's address instead. Use `toSuiAddress()`, not `getPublicKey().toSuiAddress()`,
+for the sender or owner.
 
 There are two broad families of signer:
 
