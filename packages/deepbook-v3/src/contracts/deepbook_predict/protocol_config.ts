@@ -6,8 +6,9 @@
  * Protocol-wide configuration and flow gates for Predict.
  *
  * This shared object owns the admin-tunable config structs, the fee-incentive
- * subsidy, live-target, and lifetime-cap rates, the fee-band template, the trading
- * pause gate, the protocol-wide emergency freeze, the version watermark (reaching
+ * subsidy, live-target, and lifetime-cap rates, the fee-band template,
+ * per-underlying fee schedules, the trading pause gate, the protocol-wide
+ * emergency freeze, the version watermark (reaching
  * `constants::cutover_version!()` is also the delayed-execution cutover), the
  * allowlists of operators that may finish an LP flush and of the order-flow
  * companion witness types that may drive the order-flow primitives, and the
@@ -118,8 +119,8 @@ export const ProtocolConfig = new MoveStruct({
 		 */
 		valuation_in_progress: bcs.bool(),
 		/**
-		 * True ONLY while the atomic snapshot stage is open — set by `open_snap` at
-		 * `start_pool_valuation` and cleared by `end_snap` at `seal_valuation_snapshot`.
+		 * True ONLY while the atomic snapshot stage is open — set by `op_snp` at
+		 * `start_pool_valuation` and cleared by `en_snp` at `seal_valuation_snapshot`.
 		 * Both live in one PTB (the `SnapshotStage` hot potato forces it), so this can
 		 * never be observed across transactions: it blocks only a trade the keeper
 		 * composes INTO its own snapshot PTB, where a mid-stamp cash move would skew the
@@ -167,6 +168,14 @@ export const BuilderFeeCapKey = new MoveTuple({
 export const FeeBandsKey = new MoveTuple({
 	name: `${$moduleName}::FeeBandsKey`,
 	fields: [bcs.bool()],
+});
+export const UnderlyingFeesKey = new MoveTuple({
+	name: `${$moduleName}::UnderlyingFeesKey`,
+	fields: [bcs.u32()],
+});
+export const UnderlyingFeeBandsKey = new MoveTuple({
+	name: `${$moduleName}::UnderlyingFeeBandsKey`,
+	fields: [bcs.u32()],
 });
 export interface IdArguments {
 	config?: RawTransactionArgument<string>;
@@ -348,10 +357,11 @@ export interface FeeIncentiveSubsidyRateOptions {
 	};
 }
 /**
- * Return the live fee-incentive subsidy rate: the fraction of each mint's trading
- * fee paid from the market's sponsor-funded fee-incentive balance, in
- * FLOAT_SCALING. `public` for SDK and devInspect reads: the quote already reports
- * the subsidy it applied, but a client needs the rate to explain it.
+ * Return the global fee-incentive subsidy rate: the fraction of each mint's
+ * trading fee paid from the market's sponsor-funded fee-incentive balance, in
+ * FLOAT_SCALING, on underlyings without their own fee schedule. `public` for SDK
+ * and devInspect reads. A market's mints use `fee_incentive_subsidy_rate_for`,
+ * which also covers an underlying's own rate.
  */
 export function feeIncentiveSubsidyRate(options: FeeIncentiveSubsidyRateOptions) {
 	const packageAddress =
@@ -363,6 +373,43 @@ export function feeIncentiveSubsidyRate(options: FeeIncentiveSubsidyRateOptions)
 			package: packageAddress,
 			module: 'protocol_config',
 			function: 'fee_incentive_subsidy_rate',
+			arguments: normalizeMoveArguments(
+				{
+					...options.arguments,
+					config: options.arguments?.config ?? options.config?.protocolConfig,
+				},
+				argumentsTypes,
+				parameterNames,
+			),
+		});
+}
+export interface FeeIncentiveSubsidyRateForArguments {
+	config?: RawTransactionArgument<string>;
+	propbookUnderlyingId: RawTransactionArgument<number>;
+}
+export interface FeeIncentiveSubsidyRateForOptions {
+	package?: string;
+	arguments: FeeIncentiveSubsidyRateForArguments;
+	config?: {
+		protocolConfig: ConfigValue;
+		predictPackageId?: string;
+	};
+}
+/**
+ * The fee-incentive subsidy rate mints on `propbook_underlying_id` use: its own
+ * when it has a fee schedule, otherwise the global rate. For PTB and devInspect
+ * quotes of a market's subsidy.
+ */
+export function feeIncentiveSubsidyRateFor(options: FeeIncentiveSubsidyRateForOptions) {
+	const packageAddress =
+		options.package ?? options.config?.predictPackageId ?? '@local-pkg/deepbook_predict';
+	const argumentsTypes = [null, 'u32'] satisfies (string | null)[];
+	const parameterNames = ['config', 'propbookUnderlyingId'];
+	return (tx: Transaction) =>
+		tx.moveCall({
+			package: packageAddress,
+			module: 'protocol_config',
+			function: 'fee_incentive_subsidy_rate_for',
 			arguments: normalizeMoveArguments(
 				{
 					...options.arguments,
@@ -572,7 +619,7 @@ export interface IsOrderFlowOptions {
 /**
  * Whether the witness type `W` may drive Predict's order-flow primitives
  * (admission, commit, and fill). For SDK, keeper, and devInspect reads and the
- * companion's setup checks; the primitives gate through `chk_flow`.
+ * companion's setup checks; the primitives gate through `ck_flw`.
  */
 export function isOrderFlow(options: IsOrderFlowOptions) {
 	const packageAddress =
@@ -644,7 +691,10 @@ export interface SetTemplateBaseFeeOptions {
 		predictPackageId?: string;
 	};
 }
-/** Set the base fee multiplier snapshotted by newly created expiry markets. */
+/**
+ * Set the base fee multiplier snapshotted by newly created expiry markets on
+ * underlyings without their own fee schedule (`set_underlying_fees`).
+ */
 export function setTemplateBaseFee(options: SetTemplateBaseFeeOptions) {
 	const packageAddress =
 		options.package ?? options.config?.predictPackageId ?? '@local-pkg/deepbook_predict';
@@ -679,7 +729,8 @@ export interface SetTemplateFeeBandsOptions {
 	};
 }
 /**
- * Replace the fee-band template snapshotted by newly created expiry markets: flat
+ * Replace the fee-band template snapshotted by newly created expiry markets on
+ * underlyings without their own fee schedule (`set_underlying_fees`): flat
  * `[low, high, multiplier]` triples, in FLOAT_SCALING. A trade whose contract
  * price is in `[low, high)` pays its trading fee times the multiplier. Empty
  * clears the template. Markets already created keep their copy.
@@ -719,7 +770,10 @@ export interface SetTemplateMinFeeOptions {
 		predictPackageId?: string;
 	};
 }
-/** Set the minimum fee floor snapshotted by newly created expiry markets. */
+/**
+ * Set the minimum fee floor snapshotted by newly created expiry markets on
+ * underlyings without their own fee schedule (`set_underlying_fees`).
+ */
 export function setTemplateMinFee(options: SetTemplateMinFeeOptions) {
 	const packageAddress =
 		options.package ?? options.config?.predictPackageId ?? '@local-pkg/deepbook_predict';
@@ -753,7 +807,10 @@ export interface SetTemplateExpiryFeeWindowMsOptions {
 		predictPackageId?: string;
 	};
 }
-/** Set the expiry-fee ramp window snapshotted by newly created expiry markets. */
+/**
+ * Set the expiry-fee ramp window snapshotted by newly created expiry markets on
+ * underlyings without their own fee schedule (`set_underlying_fees`).
+ */
 export function setTemplateExpiryFeeWindowMs(options: SetTemplateExpiryFeeWindowMsOptions) {
 	const packageAddress =
 		options.package ?? options.config?.predictPackageId ?? '@local-pkg/deepbook_predict';
@@ -787,7 +844,10 @@ export interface SetTemplateExpiryFeeMaxMultiplierOptions {
 		predictPackageId?: string;
 	};
 }
-/** Set the expiry-fee max multiplier snapshotted by newly created expiry markets. */
+/**
+ * Set the expiry-fee max multiplier snapshotted by newly created expiry markets on
+ * underlyings without their own fee schedule (`set_underlying_fees`).
+ */
 export function setTemplateExpiryFeeMaxMultiplier(
 	options: SetTemplateExpiryFeeMaxMultiplierOptions,
 ) {
@@ -898,7 +958,7 @@ export interface SetTemplateMinEntryProbabilityOptions {
 }
 /**
  * Set the minimum raw entry probability snapshotted by newly created expiry
- * markets.
+ * markets on underlyings without their own fee schedule (`set_underlying_fees`).
  */
 export function setTemplateMinEntryProbability(options: SetTemplateMinEntryProbabilityOptions) {
 	const packageAddress =
@@ -935,7 +995,7 @@ export interface SetTemplateMaxEntryProbabilityOptions {
 }
 /**
  * Set the maximum raw entry probability snapshotted by newly created expiry
- * markets.
+ * markets on underlyings without their own fee schedule (`set_underlying_fees`).
  */
 export function setTemplateMaxEntryProbability(options: SetTemplateMaxEntryProbabilityOptions) {
 	const packageAddress =
@@ -947,6 +1007,124 @@ export function setTemplateMaxEntryProbability(options: SetTemplateMaxEntryProba
 			package: packageAddress,
 			module: 'protocol_config',
 			function: 'set_template_max_entry_probability',
+			arguments: normalizeMoveArguments(
+				{
+					...options.arguments,
+					config: options.arguments?.config ?? options.config?.protocolConfig,
+				},
+				argumentsTypes,
+				parameterNames,
+			),
+		});
+}
+export interface SetUnderlyingFeesArguments {
+	config?: RawTransactionArgument<string>;
+	AdminCap: RawTransactionArgument<string>;
+	propbookUnderlyingId: RawTransactionArgument<number>;
+	baseFee: RawTransactionArgument<number | bigint>;
+	minFee: RawTransactionArgument<number | bigint>;
+	expiryFeeWindowMs: RawTransactionArgument<number | bigint>;
+	expiryFeeMaxMultiplier: RawTransactionArgument<number | bigint>;
+	feeIncentiveSubsidyRate: RawTransactionArgument<number | bigint>;
+	minEntryProbability: RawTransactionArgument<number | bigint>;
+	maxEntryProbability: RawTransactionArgument<number | bigint>;
+	feeBands: RawTransactionArgument<Array<number | bigint>>;
+}
+export interface SetUnderlyingFeesOptions {
+	package?: string;
+	arguments: SetUnderlyingFeesArguments;
+	config?: {
+		protocolConfig: ConfigValue;
+		predictPackageId?: string;
+	};
+}
+/**
+ * Set `propbook_underlying_id`'s own fee schedule, replacing any it had. Markets
+ * created on it from now on snapshot this base fee, minimum fee, expiry-fee ramp,
+ * entry band and fee bands in place of the template's, and markets already created
+ * keep theirs. The subsidy rate applies at once to every mint on that underlying,
+ * like `set_fee_incentive_subsidy_rate`. While the schedule is set, the template
+ * setters and the global subsidy rate no longer reach the underlying. Each value
+ * has its template setter's bounds, and the entry band is checked as a pair. Empty
+ * `fee_bands` means no bands, not the template's.
+ *
+ * Aborts until the version watermark reaches
+ * `constants::underlying_fees_version!()`.
+ */
+export function setUnderlyingFees(options: SetUnderlyingFeesOptions) {
+	const packageAddress =
+		options.package ?? options.config?.predictPackageId ?? '@local-pkg/deepbook_predict';
+	const argumentsTypes = [
+		null,
+		null,
+		'u32',
+		'u64',
+		'u64',
+		'u64',
+		'u64',
+		'u64',
+		'u64',
+		'u64',
+		'vector<u64>',
+		'0x2::clock::Clock',
+	] satisfies (string | null)[];
+	const parameterNames = [
+		'config',
+		'AdminCap',
+		'propbookUnderlyingId',
+		'baseFee',
+		'minFee',
+		'expiryFeeWindowMs',
+		'expiryFeeMaxMultiplier',
+		'feeIncentiveSubsidyRate',
+		'minEntryProbability',
+		'maxEntryProbability',
+		'feeBands',
+	];
+	return (tx: Transaction) =>
+		tx.moveCall({
+			package: packageAddress,
+			module: 'protocol_config',
+			function: 'set_underlying_fees',
+			arguments: normalizeMoveArguments(
+				{
+					...options.arguments,
+					config: options.arguments?.config ?? options.config?.protocolConfig,
+				},
+				argumentsTypes,
+				parameterNames,
+			),
+		});
+}
+export interface RemoveUnderlyingFeesArguments {
+	config?: RawTransactionArgument<string>;
+	AdminCap: RawTransactionArgument<string>;
+	propbookUnderlyingId: RawTransactionArgument<number>;
+}
+export interface RemoveUnderlyingFeesOptions {
+	package?: string;
+	arguments: RemoveUnderlyingFeesArguments;
+	config?: {
+		protocolConfig: ConfigValue;
+		predictPackageId?: string;
+	};
+}
+/**
+ * Remove `propbook_underlying_id`'s own fee schedule: its mints use the global
+ * subsidy rate at once, and markets created on it from now on take the template's
+ * fees, entry band and fee bands again. Does nothing, and emits nothing, when it
+ * has no schedule.
+ */
+export function removeUnderlyingFees(options: RemoveUnderlyingFeesOptions) {
+	const packageAddress =
+		options.package ?? options.config?.predictPackageId ?? '@local-pkg/deepbook_predict';
+	const argumentsTypes = [null, null, 'u32', '0x2::clock::Clock'] satisfies (string | null)[];
+	const parameterNames = ['config', 'AdminCap', 'propbookUnderlyingId'];
+	return (tx: Transaction) =>
+		tx.moveCall({
+			package: packageAddress,
+			module: 'protocol_config',
+			function: 'remove_underlying_fees',
 			arguments: normalizeMoveArguments(
 				{
 					...options.arguments,
@@ -1746,12 +1924,13 @@ export interface SetFeeIncentiveSubsidyRateOptions {
 }
 /**
  * Set the fraction of each mint's trading fee paid from the market's
- * sponsor-funded fee-incentive balance. Read live at mint time, so the new rate
- * applies to the next mint on every market, including markets already trading; `0`
- * stops incentives from being spent without moving them. The subsidy never changes
- * the trading fee charged, only how much of it the trader pays; on a referred mint
- * the referral is computed on the trader-paid part, so a higher rate also shrinks
- * the referral.
+ * sponsor-funded fee-incentive balance, for every underlying without its own fee
+ * schedule (`set_underlying_fees`). One with a schedule uses that schedule's rate.
+ * Read live at mint time, so the new rate applies to the next mint on every such
+ * market, including markets already trading, and `0` stops their incentives from
+ * being spent without moving them. The subsidy never changes the trading fee
+ * charged, only how much of it the trader pays; on a referred mint the referral is
+ * computed on the trader-paid part, so a higher rate also shrinks the referral.
  *
  * Binds every mint only once the version watermark has retired package versions
  * older than 4: those compiled in a fixed 20% and never read this rate, so until

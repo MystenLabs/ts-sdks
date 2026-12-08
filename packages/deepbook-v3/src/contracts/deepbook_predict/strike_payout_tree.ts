@@ -15,15 +15,15 @@
  * anything the caller supplies: rotations are driven by measured subtree height,
  * which bounds depth at `O(log n)` for _every_ tick set rather than in expectation
  * over a random one. Depth is the cost model that matters — each node is a
- * dynamic-field child, and `apply_at` and `prefix_pay` touch one per level against
- * a per-transaction cached-object ceiling.
+ * dynamic-field child, and `apply_at` and `pfx_py` touch one per level against a
+ * per-transaction cached-object ceiling.
  *
  * It tracks each order's quantity, which is also its settled payout: a winning
  * order pays its full quantity. Live cash backing is the max-point payout plus a
  * buffer over the disjoint-book gap; the tree's max-point term is the floor anchor
  * of that enforced reserve.
  *
- * Shape carries no value for a consistent index: `combine` is associative over the
+ * Shape carries no value for a consistent index: `comb` is associative over the
  * in-order sequence, so any arrangement of the same boundaries yields identical
  * summaries, settlement prefixes, and linear-walk totals. That holds only while
  * every prefix is non-negative, which a consistent book guarantees. Under a
@@ -39,9 +39,9 @@
  *
  * Delayed execution adds pins: a waiting order's boundary ticks, passed in as
  * `pins` (tick -> count of waiting orders; a key is present only while its count
- * is positive). Enqueue creates the nodes up front (`ens_node`), no deletion path
+ * is positive). Enqueue creates the nodes up front (`ens_nd`), no deletion path
  * removes a pinned node, and a resolve fill inserts over existing nodes only
- * (`ins_old`), so the keeper never creates a node.
+ * (`insold`), so the keeper never creates a node.
  */
 
 import { MoveStruct } from '../utils/index.js';
@@ -66,7 +66,7 @@ export const StrikePayoutTree = new MoveStruct({
 		 */
 		snapshot_seq: U64,
 		/**
-		 * True from `snap_on` until `snap_done`/`snap_off`. While set, mutations capture
+		 * True from `snap_on` until `snap_done`/`snp_of`. While set, mutations capture
 		 * shadows and emptied nodes with shadow quantities are retained for the frozen
 		 * walk instead of removed.
 		 */
@@ -81,11 +81,11 @@ export const PayoutSummary = new MoveStruct({
 		start: U64,
 		end: U64,
 		/**
-		 * Never exceeds `start`, by construction in `bound_sum` and `combine`. That bound
-		 * is what makes `combine` associative at u64 scale — and therefore what makes the
-		 * tree's shape irrelevant to every value it reports. A summary term that could
-		 * outgrow `start` would break shape-independence with no test to catch it, and
-		 * would also abort `strike_exposure`'s plain `total - max` subtraction.
+		 * Never exceeds `start`, by construction in `bnd_sm` and `comb`. That bound is
+		 * what makes `comb` associative at u64 scale — and therefore what makes the tree's
+		 * shape irrelevant to every value it reports. A summary term that could outgrow
+		 * `start` would break shape-independence with no test to catch it, and would also
+		 * abort `strike_exposure`'s plain `total - max` subtraction.
 		 */
 		max_payout_prefix_gain: U64,
 	},
@@ -95,8 +95,8 @@ export const PayoutNode = new MoveStruct({
 	fields: {
 		/**
 		 * Longest root-to-leaf path in this subtree, counting this node. A leaf is 1; an
-		 * absent child is 0. Maintained by `resummarize` alongside `summary`, and read
-		 * only by `rebalance` — never by a caller, and never derived from a tick.
+		 * absent child is 0. Maintained by `resum` alongside `summary`, and read only by
+		 * `rebal` — never by a caller, and never derived from a tick.
 		 */
 		height: U64,
 		left: bcs.option(U64),

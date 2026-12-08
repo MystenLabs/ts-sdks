@@ -23,16 +23,18 @@ test('Testnet records delayed execution', () => {
 	// Testnet's v5 rollout (DBU-887) introduced the delayed-execution types, and the relink to
 	// Propbook v2 (DBU-1027) moved the call targets: predict_orders v2 and predict_math v2. The
 	// cadence-table upgrade (DBU-1109) moved Predict to v7, the Version 5 rehearsal (DBU-1117) to
-	// v8 with predict_orders v3, the P-33 SVI-decimals pass (DBU-1152) to v9 with orders v4, and the fee-band pass to v10 with orders v5. The delayed-execution type origin stays v5, and predict_orders'
+	// v8 with predict_orders v3, the P-33 SVI-decimals pass (DBU-1152) to v9 with orders v4, the fee-band pass to v10 with orders v5, and Version 6's per-underlying fee schedules (DBU-1355) to v11 with orders v6. The delayed-execution type origin stays v5, and predict_orders'
 	// events stay typed by its v1 original ID.
 	expect(TESTNET_CONFIG.packages.predict).toBe(
-		'0xbb6a1595d6ab45f41658fcb032e0dfb2cd87f2613825a26f5bcbe98d2c8c9ce8',
+		'0xa875282fb67b3e120e664328b8eefd35c898b79a41dc0261b1fba869c1081a2e',
 	);
+	// v11 introduced the per-underlying fee schedule types, so it is also their origin.
+	expect(TESTNET_CONFIG.packages.predictUnderlyingFees).toBe(TESTNET_CONFIG.packages.predict);
 	expect(TESTNET_CONFIG.packages.predictDelayedExecution).toBe(
 		'0x0654ecbed7c0f2645d9de7cb6cf08e65c2ee05cdbb39a415f17a6bd1cd92e267',
 	);
 	expect(TESTNET_CONFIG.packages.predictOrders).toBe(
-		'0xc43f12fec34351058cf80d5fd127248f14a4045429f2f56ee20695c4c9cdf3bf',
+		'0xd89945c980a32fd028f5b33d7c602aa494ddb495afe9c1c237621ab052fe813f',
 	);
 	expect(TESTNET_CONFIG.packages.predictOrdersV1).toBe(
 		'0xd723ddef890bff70bd492cd384c913b5e7daeb6e8900cb3a5606546ac4f3907f',
@@ -78,6 +80,11 @@ test('Mainnet records delayed execution', () => {
 	);
 	expect(MAINNET_CONFIG.packages.predictCurrentVersion).toBe(5n);
 	expect(MAINNET_CONFIG.packages.predictOrdersCurrentVersion).toBe(2n);
+	// Mainnet has no Version 6 package yet, so nothing defines its fee-schedule event.
+	expect(MAINNET_CONFIG.packages.predictUnderlyingFees).toBeUndefined();
+	// Testnet's Predict v11 and orders v6 compile Version 6's constants.
+	expect(TESTNET_CONFIG.packages.predictCurrentVersion).toBe(6n);
+	expect(TESTNET_CONFIG.packages.predictOrdersCurrentVersion).toBe(3n);
 	expect(MAINNET_CONFIG.objects.orderDesk).toBe(
 		'0x87b0a87262aacf58eaff567eed2fb7cb0f9cbc1f5ce33ef79216cd26d13a1b5b',
 	);

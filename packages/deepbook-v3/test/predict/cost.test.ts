@@ -37,6 +37,9 @@ const FLOORED: cost.FeePolicy = {
 /** An at-the-money-ish binary UP order: one finite lower boundary, +inf higher. */
 const UP_AT_60: cost.Boundaries = { lowerUp: 600_000_000n, higherUp: null };
 
+// A 20% mint incentive rate, 1e9-scaled.
+const RATE_20 = 200_000_000n;
+
 function mint(overrides: Partial<cost.MintCostInputs> = {}): cost.MintCost {
 	return cost.mintCost({
 		fees: FLOORED,
@@ -136,19 +139,19 @@ describe('builder fee and sponsor subsidy', () => {
 		expect(capArm.raw.builderFee).toBeLessThan(capArm.raw.tradingFee / 10n);
 	});
 
-	test('the subsidy is a fifth of the fee, bounded by the sponsored balance', () => {
-		const funded = mint({ feeIncentiveBalance: 1_000_000_000n });
+	test('the subsidy is the rate times the fee, bounded by the sponsored balance', () => {
+		const funded = mint({ feeIncentiveBalance: 1_000_000_000n, feeIncentiveSubsidyRate: RATE_20 });
 		expect(funded.raw.subsidy).toBe(funded.raw.tradingFee / 5n);
 		// The subsidy reduces the debit, it does not reduce the fee.
 		expect(funded.raw.cost).toBe(funded.raw.premium + funded.raw.tradingFee - funded.raw.subsidy);
 
-		const starved = mint({ feeIncentiveBalance: 1n });
+		const starved = mint({ feeIncentiveBalance: 1n, feeIncentiveSubsidyRate: RATE_20 });
 		expect(starved.raw.subsidy).toBe(1n);
 		expect(mint().raw.subsidy).toBe(0n); // no sponsorship by default
 	});
 
-	// From delayed execution (DBU-885) the rate is admin-set and read from the chain.
-	test('the subsidy follows the admin-set rate, 20% by default', () => {
+	// The rate is admin-set and read from the chain, per underlying from Predict Version 6.
+	test("the subsidy follows the market's rate, none when the rate is omitted", () => {
 		const half = mint({
 			feeIncentiveBalance: 1_000_000_000n,
 			feeIncentiveSubsidyRate: 500_000_000n,
@@ -157,7 +160,9 @@ describe('builder fee and sponsor subsidy', () => {
 		const off = mint({ feeIncentiveBalance: 1_000_000_000n, feeIncentiveSubsidyRate: 0n });
 		expect(off.raw.subsidy).toBe(0n);
 		expect(off.raw.cost).toBe(off.raw.premium + off.raw.tradingFee);
-		expect(cost.feeIncentiveSubsidy(1_000n, 10_000n)).toBe(200n);
+		// An omitted rate assumes no subsidy, so a preview never understates cost.
+		expect(mint({ feeIncentiveBalance: 1_000_000_000n }).raw.subsidy).toBe(0n);
+		expect(cost.feeIncentiveSubsidy(1_000n, 10_000n)).toBe(0n);
 		expect(cost.feeIncentiveSubsidy(1_000n, 10_000n, 300_000_000n)).toBe(300n);
 		expect(() => cost.feeIncentiveSubsidy(1_000n, 10_000n, 1_000_000_001n)).toThrow(
 			PredictInputError,
@@ -743,6 +748,7 @@ describe('Move accounting reference: repeated budget mints and live closes', () 
 			...common,
 			budget: 2_018_134n,
 			feeIncentiveBalance: 1_000_000_000n,
+			feeIncentiveSubsidyRate: RATE_20,
 			book: { maxPayout: 0n, totalPayout: 0n, rangeMaxPayout: 0n },
 		});
 		expect(first.raw).toMatchObject({
@@ -759,6 +765,7 @@ describe('Move accounting reference: repeated budget mints and live closes', () 
 			...common,
 			budget: 2_018_134n,
 			feeIncentiveBalance: 999_996_000n,
+			feeIncentiveSubsidyRate: RATE_20,
 			book: { maxPayout: 4_000_000n, totalPayout: 4_000_000n, rangeMaxPayout: 4_000_000n },
 		});
 		expect(second.raw).toMatchObject({

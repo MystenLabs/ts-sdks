@@ -203,10 +203,10 @@ describe('sessions deployment ids', () => {
 	// package was told apart from the version retired by DBU-746.
 	test('the sessions slice matches the deployment the SDK is pinned to', () => {
 		const cfg = getSessionsConfig('testnet');
-		// Sessions v9: the spot pool allowlist (v7, DBU-947), relinked to Predict v10, predict_orders v5,
+		// Sessions v10: the spot pool allowlist (v7, DBU-947), relinked to Predict v11, predict_orders v6,
 		// DeepBook core v21 and deepbook_core_account v2.
 		expect(cfg.sessionsPackageId).toBe(
-			'0x3bb8b2db2727bcb401c922ea79456d2b454c149a7f67013c26499ccb00e6d951',
+			'0x73dabcef829b067b3095b2e91250d42948b67440dfb53eeda9e31ecb9c6a9c9c',
 		);
 		expect(cfg.sessionsPackageIdV1).toBe(
 			'0x1908eee49d7a08d74a537d7f23766b363a145517fe0d3e0d85635d1682831ffd',

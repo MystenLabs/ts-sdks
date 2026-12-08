@@ -115,18 +115,18 @@ describe('the deployment record matches the live chain', () => {
 });
 
 describe('package publication and type origins', () => {
-	// The final Version 5 code pass: Predict v10, predict_orders v5 and Sessions v9, after the
-	// Version 5 rehearsal (DBU-1117) brought account v2. predict_math stays at version 2 from the
-	// relink to Propbook v2 (DBU-1027). These are Testnet package numbers; the code's version
-	// constants follow Mainnet.
+	// Version 6 (DBU-1355): Predict v11, predict_orders v6 and Sessions v10, after the Version 5
+	// rehearsal (DBU-1117) brought account v2. predict_math stays at version 2 from the relink to
+	// Propbook v2 (DBU-1027). These are Testnet package numbers; the code's version constants
+	// follow Mainnet.
 	test.each([
-		[TESTNET_PREDICT.packages.predict, 10n, TESTNET_PREDICT.packages.predictV1],
+		[TESTNET_PREDICT.packages.predict, 11n, TESTNET_PREDICT.packages.predictV1],
 		[
 			getSessionsConfig('testnet').sessionsPackageId,
-			9n,
+			10n,
 			getSessionsConfig('testnet').sessionsPackageIdV1,
 		],
-		[TESTNET_CONFIG.packages.predictOrders!, 5n, PREDICT_ORDERS_V1],
+		[TESTNET_CONFIG.packages.predictOrders!, 6n, PREDICT_ORDERS_V1],
 		[TESTNET_CONFIG.packages.predictMath!, 2n, PREDICT_MATH_V1],
 		[TESTNET_ACCOUNT.accountPackageIdLatest!, 2n, TESTNET_ACCOUNT.accountPackageId],
 	])('latest package %s is version %s of %s', async (packageId, version, originalId) => {

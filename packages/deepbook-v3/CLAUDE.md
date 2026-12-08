@@ -269,11 +269,27 @@ pnpm --filter @mysten/deepbook-v3 sync-deployment
   source. The preflight refuses with `'retired'` when the desk floor is above it, so bump it with
   the companion whenever the bindings are regenerated. `PREDICT_PACKAGE_VERSION` does the same for
   Predict's `constants::current_version`. Both are the code's version constants, which follow the
-  **Mainnet** package number (Version 5 = Predict 5 / orders 2 / Sessions 4), never the Testnet
-  package number (Testnet runs them as packages v8 / v3 / v5). They are only the default: each
+  **Mainnet** package number (Version 6 = Predict 6 / orders 3 / Sessions 5), never the Testnet
+  package number (Testnet runs them as packages v11 / v6 / v10). They are only the default: each
   network config pins what ITS call targets compile (`packages.predictCurrentVersion`,
   `packages.predictOrdersCurrentVersion`), so a network still on older call targets keeps an
   accurate `'retired'` guard. Move those pins whenever the network's call targets move.
+
+### Predict per-underlying fee schedules (Version 6)
+
+- From Predict Version 6 an underlying can have its own fee terms, fee bands, entry band and mint
+  incentive rate, kept in two dynamic fields on `ProtocolConfig` (`UnderlyingFeesKey(u32)`, a
+  positional `vector<u64>`, and `UnderlyingFeeBandsKey(u32)`). New markets snapshot them at
+  creation, so `read.feePolicy(m)` already reads a market's own terms. `read.underlyingFees(symbol)`
+  lists `ProtocolConfig`'s dynamic fields and matches keys by module and name, so it needs no
+  type-origin id. The global template fills in when the underlying has no schedule.
+- The queue read asks for the rate with `fee_incentive_subsidy_rate_for(config, underlying)` only
+  when the configured call target compiles Version 6 (`packages.predictCurrentVersion` >=
+  `queue.UNDERLYING_FEES_VERSION`). An older target has no such function, so it keeps the global
+  `fee_incentive_subsidy_rate`. The chain quotes (`quote_mint*`) price the per-underlying rate
+  themselves once the call target is Version 6.
+- `decode.underlyingFeesUpdates` matches against `packages.predictUnderlyingFees`, the package that
+  introduced the event (Testnet v11). Mainnet leaves it unset until Version 6 ships there.
 
 ### Predict underlyings
 
@@ -527,3 +543,5 @@ Track significant updates to this file:
   target vs. identity split (`InvalidLinkage`)
 - **2026-12**: ETH as a second Testnet underlying, and `read.markets()` reporting each market's
   underlying (DBU-1328)
+- **2026-12**: Version 6 per-underlying fee schedules: Testnet v11 ids, version mirrors 6 / 3, the
+  per-underlying incentive read, schedule read and decoder (DBU-1351)

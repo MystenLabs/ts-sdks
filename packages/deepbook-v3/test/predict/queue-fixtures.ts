@@ -169,7 +169,10 @@ export interface QueueScenario {
 	policy: PolicyFields;
 	deskWatermark: bigint;
 	noTradeWindowMs: bigint;
+	/** The global rate, `protocol_config::fee_incentive_subsidy_rate`. */
 	subsidyRate: bigint;
+	/** The market's underlying's rate, `fee_incentive_subsidy_rate_for` (Version 6). */
+	underlyingSubsidyRate: bigint;
 	tradingPaused: boolean;
 	frozen: boolean;
 	watermark: bigint;
@@ -216,6 +219,7 @@ export function scenario(overrides: Partial<QueueScenario> = {}): QueueScenario 
 		deskWatermark: 1n,
 		noTradeWindowMs: 10_000n,
 		subsidyRate: 200_000_000n,
+		underlyingSubsidyRate: 200_000_000n,
 		tradingPaused: false,
 		frozen: false,
 		watermark: 4n,
@@ -345,6 +349,8 @@ function returnsFor(fn: string, s: QueueScenario, tx: Transaction, cmdIdx: numbe
 			return [u64(s.noTradeWindowMs)];
 		case 'fee_incentive_subsidy_rate':
 			return [u64(s.subsidyRate)];
+		case 'fee_incentive_subsidy_rate_for':
+			return [u64(s.underlyingSubsidyRate)];
 		case 'trading_paused':
 			return [bool(s.tradingPaused)];
 		case 'frozen':
