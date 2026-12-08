@@ -116,6 +116,13 @@ describe('updateAddressAliases', () => {
 		const fresh = updateAddressAliases({ client: mockClient(null).client, signer: ed, add: [a] });
 		expect((await fresh.prepare()).steps.map(({ step }) => step)).toEqual(['enable', 'add']);
 		expect(calls(fresh.enable())).toEqual(['address_alias::enable']);
+		// Enabling is permanent, so an update with nothing left to do doesn't enable.
+		const idle = updateAddressAliases({
+			client: mockClient(null).client,
+			signer: ed,
+			remove: [b.toSuiAddress()],
+		});
+		expect((await idle.prepare()).steps).toEqual([]);
 	});
 
 	it('checks each new key against its own address', async () => {
@@ -178,6 +185,33 @@ describe('updateAddressAliases', () => {
 		);
 		expect(await steps(update.run())).toEqual(['remove']);
 		expect(executeTransaction).toHaveBeenCalledTimes(1);
+	});
+
+	it('uses a prepared plan once, then plans again from the chain', async () => {
+		const { client, verifySignature } = mockClient([account, a.toSuiAddress()]);
+		const read = vi.spyOn(client.core, 'getAddressAliases');
+		vi.spyOn(Transaction.prototype, 'build').mockResolvedValue(new Uint8Array([1, 2, 3]));
+		const update = updateAddressAliases({ client, signer: ed, add: [b] });
+
+		// prepare() then run() reads and proves once.
+		await update.prepare();
+		expect(await steps(update.run())).toEqual(['add']);
+		expect(read).toHaveBeenCalledTimes(1);
+		expect(verifySignature).toHaveBeenCalledTimes(1);
+
+		// A run dropped after its first step leaves nothing for the next run to replay.
+		await update.prepare();
+		await update.run().next();
+		read.mockClear();
+		expect(await steps(update.run())).toEqual(['add']);
+		expect(read).toHaveBeenCalledTimes(1);
+
+		// After a step method, run() reads the chain again too.
+		await update.prepare();
+		update.add();
+		read.mockClear();
+		await steps(update.run());
+		expect(read).toHaveBeenCalledTimes(1);
 	});
 
 	it('removes with a new signer when the current signer is no longer an alias', async () => {
@@ -448,9 +482,12 @@ describe('updateAddressAliases', () => {
 		expect(() => updateAddressAliases({ client, signer: ed, add: [a, a] })).toThrow(
 			/is in `add` more than once/,
 		);
-		expect(() =>
-			updateAddressAliases({ client, signer: ed, add: [a], remove: [a.toSuiAddress()] }),
-		).toThrow(/both/);
+		expect(() => updateAddressAliases({ client, signer: ed, remove: [''] })).toThrow(
+			/Invalid address in `remove`/,
+		);
+		expect(() => updateAddressAliases({ client, signer: ed, remove: ['0xnothex'] })).toThrow(
+			/Invalid address in `remove`/,
+		);
 		expect(() =>
 			updateAddressAliases({
 				client,

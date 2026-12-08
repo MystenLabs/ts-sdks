@@ -7,7 +7,7 @@ import type { Signer } from '../cryptography/keypair.js';
 import type { PublicKey } from '../cryptography/publickey.js';
 import { Transaction } from '../transactions/Transaction.js';
 import { SUI_ADDRESS_ALIAS_STATE_OBJECT_ID } from '../utils/constants.js';
-import { normalizeSuiAddress } from '../utils/sui-types.js';
+import { isValidSuiAddress, normalizeSuiAddress } from '../utils/sui-types.js';
 import { parseSignature } from '../verify/verify.js';
 
 /** `MAX_ALIASES` in `0x2::address_alias`. */
@@ -65,10 +65,10 @@ export interface AddressAliasUpdate {
 	/** The `remove` transaction, signed by its step's `signer`. */
 	remove(): Transaction;
 	/**
-	 * Runs `prepare()` unless it already ran, then signs, executes and waits for each step. Yields
-	 * after each step. Before submitting, it checks that each signature was made with the key its
-	 * signer reported. Calling it again plans again from the chain, so it finishes an update that
-	 * stopped partway.
+	 * Signs, executes and waits for each step, yielding after each one. Before submitting, it checks
+	 * that each signature was made with the key its signer reported. It uses the plan from the last
+	 * `prepare()` if no step method or earlier `run()` has used it; otherwise it plans again from
+	 * the chain, so calling it again finishes an update that stopped partway.
 	 */
 	run(options?: { signal?: AbortSignal }): AsyncGenerator<AddressAliasStepResult>;
 }
@@ -121,7 +121,13 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 		const publicKey = publicKeyOf(s, 'signer to add');
 		return { signer: s, publicKey, alias: publicKey.toSuiAddress() };
 	});
-	const toRemove = (options.remove ?? []).map((a) => normalizeSuiAddress(a));
+	const toRemove = (options.remove ?? []).map((a) => {
+		const normalized = normalizeSuiAddress(a);
+		if (!a || !isValidSuiAddress(normalized)) {
+			throw new AddressAliasError(`Invalid address in \`remove\`: ${a}`);
+		}
+		return normalized;
+	});
 
 	if (newSigners.length === 0 && toRemove.length === 0) {
 		throw new AddressAliasError('Pass at least one signer in `add` or address in `remove`');
@@ -148,7 +154,10 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 	}
 	const remover = newSigners[0] ?? { signer, publicKey: currentKey };
 
+	// The last `prepare()`'s plan, for the step methods.
 	let steps: AddressAliasStep[] | undefined;
+	// Whether `run()` may use `steps`: only until a step method or a run has used them.
+	let unused = false;
 	let objectId: string | undefined;
 
 	async function prepare({ signal }: { signal?: AbortSignal } = {}): Promise<AddressAliasPlan> {
@@ -216,6 +225,7 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 		}
 
 		steps = planned;
+		unused = true;
 		return {
 			steps,
 			alreadyAdded: newSigners
@@ -229,65 +239,38 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 		if (!steps) throw new AddressAliasError(`Call prepare() before ${step}()`);
 		const found = steps.find((s) => s.step === step);
 		if (!found) throw new AddressAliasError(`This update has no ${step} step`);
-		return found as Extract<AddressAliasStep, { step: T }>;
+		unused = false;
+		return found;
 	}
 
-	function transaction(build: (tx: Transaction) => void) {
+	function build(step: AddressAliasStep) {
 		const tx = new Transaction();
 		tx.setSender(address);
-		build(tx);
+		if (step.step === 'enable') {
+			tx.moveCall({
+				target: '0x2::address_alias::enable',
+				arguments: [tx.object(SUI_ADDRESS_ALIAS_STATE_OBJECT_ID)],
+			});
+		} else {
+			for (const alias of step.aliases) {
+				tx.moveCall({
+					target: `0x2::address_alias::${step.step}`,
+					arguments: [tx.object(objectId!), tx.pure.address(alias)],
+				});
+			}
+		}
 		return tx;
 	}
 
-	const builders = {
-		enable: () => {
-			stepOf('enable');
-			return transaction((tx) => {
-				tx.moveCall({
-					target: '0x2::address_alias::enable',
-					arguments: [tx.object(SUI_ADDRESS_ALIAS_STATE_OBJECT_ID)],
-				});
-			});
-		},
-		add: () => {
-			const { aliases } = stepOf('add');
-			return transaction((tx) => {
-				for (const alias of aliases) {
-					tx.moveCall({
-						target: '0x2::address_alias::add',
-						arguments: [tx.object(objectId!), tx.pure.address(alias)],
-					});
-				}
-			});
-		},
-		remove: () => {
-			const { aliases } = stepOf('remove');
-			return transaction((tx) => {
-				for (const alias of aliases) {
-					tx.moveCall({
-						target: '0x2::address_alias::remove',
-						arguments: [tx.object(objectId!), tx.pure.address(alias)],
-					});
-				}
-			});
-		},
-	};
-
 	async function* run({ signal }: { signal?: AbortSignal } = {}) {
-		try {
-			yield* runSteps(steps ?? (await prepare({ signal })).steps, signal);
-		} finally {
-			// The plan is stale once any step ran or failed, so the next run reads the chain again.
-			steps = undefined;
-		}
-	}
-
-	async function* runSteps(planned: AddressAliasStep[], signal?: AbortSignal) {
-		for (const { step, signer: stepSigner, publicKey } of planned) {
+		const planned = unused ? steps! : (await prepare({ signal })).steps;
+		unused = false;
+		for (const planStep of planned) {
+			const { step, signer: stepSigner, publicKey } = planStep;
 			// `build()` takes no signal, so check it before building and signing.
 			signal?.throwIfAborted();
 			// These transactions only make the alias calls built here, so allow restricted calls.
-			const bytes = await builders[step]().build({ client, restrictedMoveCalls: [] });
+			const bytes = await build(planStep).build({ client, restrictedMoveCalls: [] });
 			signal?.throwIfAborted();
 			const { signature } = await stepSigner.signTransaction(bytes);
 			// The checks used the reported key, so it must be the key that signed.
@@ -318,5 +301,11 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 		}
 	}
 
-	return { prepare, ...builders, run };
+	return {
+		prepare,
+		enable: () => build(stepOf('enable')),
+		add: () => build(stepOf('add')),
+		remove: () => build(stepOf('remove')),
+		run,
+	};
 }
