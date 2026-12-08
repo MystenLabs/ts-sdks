@@ -24,6 +24,12 @@ export interface PredictPackages {
 	 */
 	predictDelayedExecution?: string;
 	/**
+	 * The Predict version that introduced per-underlying fee schedules (Version 6, Testnet v11):
+	 * the defining ID of `UnderlyingFeesUpdated`, which `decode.underlyingFeesUpdates` matches.
+	 * Pinned once per network, like `predictDelayedExecution`. Omit until the network runs it.
+	 */
+	predictUnderlyingFees?: string;
+	/**
 	 * Latest published `deepbook_predict_orders` package ID: the call target of every queued-order
 	 * entry point (`queue::enqueue_*`, `commit`, `resolve`, `refund`, `settle_step`, …), the queue
 	 * reads and the desk setters.
@@ -53,7 +59,8 @@ export interface PredictPackages {
 	/**
 	 * Predict's `constants::current_version` compiled into `predict`, the call target. A
 	 * `ProtocolConfig.version_watermark` above it retires the code this config calls. It follows the
-	 * Mainnet package number, not the Testnet one (Testnet's package v8 compiles 5). Defaults to
+	 * Mainnet package number, not the Testnet one (Testnet's package v11 compiles 6). From 6 the
+	 * queue read asks for the market's underlying's incentive rate. Defaults to
 	 * `PREDICT_PACKAGE_VERSION`, the version these bindings were generated from.
 	 */
 	predictCurrentVersion?: bigint;

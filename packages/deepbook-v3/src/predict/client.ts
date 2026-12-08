@@ -20,6 +20,7 @@ import {
 	decodeDeposits,
 	decodeEnqueues,
 	decodeExpiryPnlRealized,
+	decodeUnderlyingFeesUpdates,
 	decodeMarketPayoutsCompleted,
 	decodeMints,
 	decodeOpenRecordPayouts,
@@ -106,6 +107,7 @@ import {
 	type MarketState,
 } from './reads/markets.js';
 import { poolStats } from './reads/pool.js';
+import { underlyingFeeSchedule, type UnderlyingFeeSchedule } from './reads/fees.js';
 import { readPricerSnapshot, type PricerSnapshot } from './reads/pricing.js';
 import { boardPricer, type BoardPricer } from './pricing.js';
 import { POS_INF_TICK, binaryRangeTicks, type Side } from './ticks.js';
@@ -1342,6 +1344,7 @@ export class PredictClient {
 			quoteCoinType: this.cfg.quoteCoinType,
 			recordIds: opts.recordIds,
 			queueId,
+			predictCurrentVersion: this.#predictCurrentVersion(),
 		});
 	}
 
@@ -3033,6 +3036,19 @@ export class PredictClient {
 		feePolicy: async (m: MarketCoordinates): Promise<FeePolicy> =>
 			marketFeePolicy(this.#client, (await this.#resolveMarket(m)).id),
 
+		/**
+		 * The fee terms new markets on `underlying` (a config symbol such as `'ETH'`) snapshot at
+		 * creation, and the rate their mints are subsidized at: its own schedule from Predict
+		 * Version 6 (`source: 'underlying'`), else the global template, fee bands and rate
+		 * (`source: 'template'`). A market already created keeps its own: read it with `feePolicy`.
+		 */
+		underlyingFees: (underlying: string): Promise<UnderlyingFeeSchedule> =>
+			underlyingFeeSchedule(
+				this.#client,
+				this.cfg.objects.protocolConfig,
+				this.#underlying(underlying).propbookUnderlyingId,
+			),
+
 		balance: async (owner: string): Promise<number> =>
 			rawToUsdc(await accountBalance(this.#client, this.#config, owner, this.cfg.quoteCoinType)),
 
@@ -3105,6 +3121,12 @@ export class PredictClient {
 		 * them with `realizedPnlRaw`.
 		 */
 		expiryPnlRealized: (r: DecodableTransactionResult) => decodeExpiryPnlRealized(this.cfg, r),
+		/**
+		 * `UnderlyingFeesUpdated`: an underlying's fee schedule set (`schedule`) or removed
+		 * (`schedule: null`). Throws while the config doesn't record `packages.predictUnderlyingFees`.
+		 */
+		underlyingFeesUpdates: (r: DecodableTransactionResult) =>
+			decodeUnderlyingFeesUpdates(this.cfg, r),
 	};
 }
 

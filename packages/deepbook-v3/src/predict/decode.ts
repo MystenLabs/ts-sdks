@@ -21,6 +21,7 @@ import {
 	type RefundReasonInfo,
 } from './queue.js';
 import { decodeOrderRange } from './cost.js';
+import { feeScheduleTerms, type FeeScheduleTerms } from './reads/fees.js';
 import { fromRaw } from './units.js';
 
 // ============================================================================
@@ -1160,6 +1161,56 @@ export function realizedPnlRaw(
 	receipts: readonly Pick<ExpiryPnlRealizedReceipt, 'signedAmountRaw'>[],
 ): bigint {
 	return receipts.reduce((sum, r) => sum + r.signedAmountRaw, 0n);
+}
+
+// --- per-underlying fee schedules (Predict Version 6) ------------------------
+
+/**
+ * `config_events::UnderlyingFeesUpdated`: an underlying's fee schedule was set or removed. New
+ * markets on it snapshot the schedule's fee terms, and its mints reserve the incentive at the
+ * schedule's rate; markets already created keep their own snapshot.
+ */
+export interface UnderlyingFeesUpdateReceipt {
+	propbookUnderlyingId: number;
+	/**
+	 * The schedule now in force, or `null` once it was removed: the underlying then takes the
+	 * global template, fee bands and rate again.
+	 */
+	schedule: FeeScheduleTerms | null;
+	onchainTimestampMs: bigint;
+}
+
+/**
+ * The defining package of `UnderlyingFeesUpdated`. Throws while the config doesn't record the
+ * Predict version that introduced per-underlying fee schedules.
+ */
+function underlyingFeesOrigin(cfg: PredictConfig): string {
+	const pkg = cfg.packages.predictUnderlyingFees;
+	if (!pkg) {
+		throw new PredictInputError(
+			`per-underlying fee schedules aren't recorded for ${cfg.network} in this SDK version: pass ` +
+				'a `config` whose `packages.predictUnderlyingFees` names the package that introduced them',
+		);
+	}
+	return pkg;
+}
+
+/** Every `UnderlyingFeesUpdated` in a result, in event order. */
+export function decodeUnderlyingFeesUpdates(
+	cfg: PredictConfig,
+	result: DecodableTransactionResult,
+): UnderlyingFeesUpdateReceipt[] {
+	return decodeAll(
+		result,
+		underlyingFeesOrigin(cfg),
+		'config_events',
+		'UnderlyingFeesUpdated',
+		configEvents.UnderlyingFeesUpdated,
+	).map((e) => ({
+		propbookUnderlyingId: e.propbook_underlying_id,
+		schedule: e.fees.length === 0 ? null : feeScheduleTerms(e.fees, e.fee_bands),
+		onchainTimestampMs: e.onchain_timestamp_ms,
+	}));
 }
 
 export { exactlyOne };

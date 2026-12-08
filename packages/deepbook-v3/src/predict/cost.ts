@@ -56,10 +56,10 @@ export const MAX_BUILDER_FEE_RATE = 5_000_000n;
 /**
  * The default sponsor share of a trader's mint fee (20%), and the rate the chain reads while the
  * admin hasn't set one.
- * @deprecated From delayed execution (DBU-885) the rate is admin-set: read it with
- * `protocol_config::fee_incentive_subsidy_rate` (`read.queue(...).protocol.feeIncentiveSubsidyRate`)
- * and pass it as `feeIncentiveSubsidyRate`. A hardcoded 20% underquotes every mint once the rate
- * moves.
+ * @deprecated The rate is admin-set, and from Predict Version 6 set per underlying: read the
+ * market's rate with `read.queue(...).protocol.feeIncentiveSubsidyRate` and pass it as
+ * `feeIncentiveSubsidyRate`. A hardcoded 20% underquotes every mint once the rate moves, so
+ * nothing in this SDK defaults to it any more.
  */
 export const FEE_INCENTIVE_SUBSIDY_RATE = 200_000_000n;
 /** `order::max_quantity_lots` — the order ID's 32-bit lot field. */
@@ -357,11 +357,13 @@ export function builderFee(fee: bigint, quantity: bigint, hasBuilderCode: boolea
 
 /** `expiry_market::fee_incentive_subsidy_amount` — a sponsor pays part of the trader's MINT
  * fee, bounded by the expiry's remaining sponsored balance. Mints only; redeems pay in full.
- * `rate` is the protocol's `fee_incentive_subsidy_rate` (1e9-scaled), 20% when omitted. */
+ * `rate` is the market's rate (`read.queue(...).protocol.feeIncentiveSubsidyRate`, 1e9-scaled).
+ * Omitted, no subsidy is assumed, so a preview that lacks the rate overstates cost rather than
+ * understating it. */
 export function feeIncentiveSubsidy(
 	fee: bigint,
 	feeIncentiveBalance: bigint,
-	rate: bigint = FEE_INCENTIVE_SUBSIDY_RATE,
+	rate: bigint = 0n,
 ): bigint {
 	assertUint(fee, 'fee');
 	assertUint(feeIncentiveBalance, 'feeIncentiveBalance');
@@ -554,8 +556,10 @@ interface MintInputsBase {
 	/** The expiry's remaining sponsored fee balance (`fee_incentive_balance`). Default `0n`. */
 	feeIncentiveBalance?: number | bigint;
 	/**
-	 * The protocol's admin-set mint fee subsidy rate (`protocol_config::fee_incentive_subsidy_rate`),
-	 * 1e9-scaled. Defaults to the 20% the chain reads while unset.
+	 * The market's mint fee subsidy rate, 1e9-scaled: `read.queue(...).protocol.feeIncentiveSubsidyRate`,
+	 * which from Predict Version 6 is the market's underlying's own rate when it has a fee
+	 * schedule. Default `0n`: no subsidy, so an omitted rate overstates cost rather than
+	 * understating it.
 	 */
 	feeIncentiveSubsidyRate?: bigint;
 	/**

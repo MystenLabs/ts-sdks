@@ -6,7 +6,8 @@
  * Stored strike-exposure policy config.
  *
  * ProtocolConfig owns the current global template. Each StrikeExposure stores a
- * snapshot initialized from that template, so later admin updates do not reprice
+ * snapshot initialized from that template, with its underlying's own fee terms and
+ * entry band when it has a fee schedule, so later admin updates do not reprice
  * active markets. Fee policy lives here because fees consume prices but are not
  * themselves contract probability.
  */

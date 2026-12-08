@@ -14,6 +14,7 @@ import type { GeneratedConfig, OrdersGeneratedConfig } from '../config/generated
 import {
 	DELAYED_EXECUTION_VERSION,
 	PREDICT_PACKAGE_VERSION,
+	UNDERLYING_FEES_VERSION,
 	policyFromBcs,
 	type DelayedExecutionPolicy,
 	type QueueHeads,
@@ -89,7 +90,11 @@ export interface MarketQueueState {
 	};
 	protocol: {
 		noTradeWindowMs: bigint;
-		/** The admin-set mint fee subsidy rate, 1e9-scaled (20% when unset). */
+		/**
+		 * The mint fee subsidy rate this market's fills reserve at, 1e9-scaled. From Predict Version
+		 * 6 it is the market's underlying's own rate when that underlying has a fee schedule, else
+		 * the global admin-set rate (20% when unset), which is all older versions read.
+		 */
 		feeIncentiveSubsidyRate: bigint;
 		tradingPaused: boolean;
 		frozen: boolean;
@@ -117,6 +122,18 @@ export interface MarketQueueState {
 	records: (QueuedOrder | null)[];
 }
 
+// The mint incentive rate the market's fills reserve at: its underlying's own rate on Predict
+// Version 6 and later, else the global rate older call targets read.
+function subsidyRateRead(
+	config: OrdersGeneratedConfig,
+	propbookUnderlyingId: TransactionResult,
+	predictCurrentVersion: bigint = PREDICT_PACKAGE_VERSION,
+): (tx: Transaction) => TransactionResult {
+	return predictCurrentVersion < UNDERLYING_FEES_VERSION
+		? protocolConfig.feeIncentiveSubsidyRate({ config })
+		: protocolConfig.feeIncentiveSubsidyRateFor({ config, arguments: { propbookUnderlyingId } });
+}
+
 /**
  * Read a market's queue state in one simulate: Predict's cash figures and gates, the queue's
  * stuck gate, cohorts, heads and counters, and the desk's policy. With `owner`, also the
@@ -132,6 +149,13 @@ export async function marketQueueState(
 		quoteCoinType?: string;
 		recordIds?: readonly bigint[];
 		queueId?: string;
+		/**
+		 * The version constant the configured Predict call target compiles. From Version 6 the
+		 * incentive rate is read for the market's own underlying
+		 * (`protocol_config::fee_incentive_subsidy_rate_for`). Older call targets lack that
+		 * function, so they read the global rate. Defaults to `PREDICT_PACKAGE_VERSION`.
+		 */
+		predictCurrentVersion?: bigint;
 	} = {},
 ): Promise<MarketQueueState> {
 	const queueId = queueIdOf(config, { expiryMarketId: marketId, queueId: opts.queueId });
@@ -144,6 +168,7 @@ export async function marketQueueState(
 	};
 	const market = { market: marketId };
 	const onQueue = { queue: queueId };
+	const underlying = add(expiryMarket.propbookUnderlyingId({ config, arguments: market }));
 	const i = {
 		expiry: add(expiryMarket.expiry({ config, arguments: market })),
 		mintPaused: add(expiryMarket.mintPaused({ config, arguments: market })),
@@ -159,7 +184,7 @@ export async function marketQueueState(
 		policy: add(desk.policy({ config })),
 		deskWatermark: add(desk.versionWatermark({ config })),
 		noTradeWindowMs: add(protocolConfig.noTradeWindowMs({ config })),
-		subsidyRate: add(protocolConfig.feeIncentiveSubsidyRate({ config })),
+		subsidyRate: add(subsidyRateRead(config, results[underlying], opts.predictCurrentVersion)),
 		tradingPaused: add(protocolConfig.tradingPaused({ config })),
 		frozen: add(protocolConfig.frozen({ config })),
 		watermark: add(protocolConfig.versionWatermark({ config })),

@@ -39,19 +39,27 @@ export const DELAYED_EXECUTION_VERSION = 4n;
  * version-gated Predict call checks `chk_version`, which aborts `EPackageVersionDisabled` once
  * `ProtocolConfig.version_watermark` is above it, so a higher watermark retires the Predict code
  * this SDK calls. Bump it with Predict when regenerating. Like `DELAYED_EXECUTION_VERSION` it is the
- * code's version constant, which follows the Mainnet package number (5 ships as Mainnet v5 and runs
- * as Testnet package v8), never the Testnet package number.
+ * code's version constant, which follows the Mainnet package number (6 ships as Mainnet v6 and runs
+ * as Testnet package v11), never the Testnet package number.
  */
-export const PREDICT_PACKAGE_VERSION = 5n;
+export const PREDICT_PACKAGE_VERSION = 6n;
+
+/**
+ * `constants::underlying_fees_version`: the first Predict version with per-underlying fee schedules
+ * (`set_underlying_fees`). From it a market's mint incentive rate is its underlying's
+ * (`protocol_config::fee_incentive_subsidy_rate_for`), and the admin can set a schedule only once
+ * the watermark reaches it (`EUnderlyingFeesCutoverNotReached`).
+ */
+export const UNDERLYING_FEES_VERSION = 6n;
 
 /**
  * `desk::current_version` of the order-flow package these bindings were generated from. The desk's
  * version floor retires older companion code, so a floor above it means the package this SDK calls
  * aborts `EPackageVersionDisabled`. Bump it with the companion when regenerating. It follows the
- * Mainnet package number (2 ships as Mainnet v2 and runs as Testnet package v3), never the Testnet
+ * Mainnet package number (3 ships as Mainnet v3 and runs as Testnet package v6), never the Testnet
  * package number.
  */
-export const ORDER_FLOW_PACKAGE_VERSION = 2n;
+export const ORDER_FLOW_PACKAGE_VERSION = 3n;
 
 /** `queue::phase_*`: what `settle_step` returns, the phase the next call runs. */
 export const SETTLE_PHASE = Object.freeze({

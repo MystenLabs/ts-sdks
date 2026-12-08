@@ -502,13 +502,14 @@ const tx = await client.predict.tx.mint(
   `quoteMint(owner, m, opts)` / `quoteMintCost(owner, m, opts)` / `quoteRedeem(owner, m, opts)`
   (exact dry-run quotes: real fees from the real code path — and they throw the same typed errors
   the real trade would, so a quote doubles as preflight), `balance(owner)`, `plpBalance(owner)`,
-  `pool()`, `feePolicy(m)` (the market's fee snapshot, for `cost`), `settlement(m)` (the settlement
-  price, which still reads after expiry, when `market` and the quotes abort), `positions(owner)`
-  (chain-only enumeration of open positions), `hasPosition(owner, marketId, orderId)`, and for
-  queued orders `executionMode()`, `queue(m)`, `planMint(owner, m, opts)`,
-  `planSell(owner, m, opts)`, `order(m, id)`, `orders(m, ids)`, `waitForOutcome(m, id)`,
-  `quoteSell(owner, m, opts)`, `pendingFunds(owner)`, `lazerPackages()`. All reads run over the
-  client's `simulateTransaction`; no indexer required.
+  `pool()`, `feePolicy(m)` (the market's fee snapshot, for `cost`), `underlyingFees(symbol)` (the
+  fee terms and incentive rate new markets on an underlying get: its own schedule from Predict
+  Version 6, else the global template), `settlement(m)` (the settlement price, which still reads
+  after expiry, when `market` and the quotes abort), `positions(owner)` (chain-only enumeration of
+  open positions), `hasPosition(owner, marketId, orderId)`, and for queued orders `executionMode()`,
+  `queue(m)`, `planMint(owner, m, opts)`, `planSell(owner, m, opts)`, `order(m, id)`,
+  `orders(m, ids)`, `waitForOutcome(m, id)`, `quoteSell(owner, m, opts)`, `pendingFunds(owner)`,
+  `lazerPackages()`. All reads run over the client's `simulateTransaction`; no indexer required.
 - **`client.predict.decode`** — pure execution-result decoders (no network): `mint`, `redeem`,
   `claim`, `createManager`, `deposit`, `withdraw`, `plpRequest`, `plpCancel`, `builderCode`. Each
   singular form throws unless exactly one matching event is present; `mints`, `redeems` and `claims`
@@ -522,7 +523,9 @@ const tx = await client.predict.tx.mint(
   `packages.predictDelayedExecution`, the Predict version that introduced it, and `policyUpdates`
   decodes the desk's `DelayedExecutionPolicyUpdated` and Predict's `FlushOperatorUpdated` and
   `OrderFlowUpdated`. `realizedPnlRaw` sums `expiryPnlRealized` receipts into the pool's gross
-  realized P&L.
+  realized P&L. `underlyingFeesUpdates` decodes `UnderlyingFeesUpdated` (an underlying's fee
+  schedule set, or removed as a `null` schedule) against `packages.predictUnderlyingFees`, the
+  Predict version that introduced it.
 - **PTB composition** — each `client.predict.tx.*` builder returns a finished `Transaction`, so to
   put a Predict call into a PTB you are building, use the generated move-call bindings `/predict`
   exports: one namespace of transaction thunks per Predict module (`plpMoveCalls`,
@@ -704,7 +707,10 @@ When `inventoryImpactMaxRate` is nonzero, `book` is required; omitting it throws
 a zero charge or rebate. The congestion rate defaults to zero (disabled in the shipped template);
 when enabled, supply `penaltyRate`, calculated by `cost.congestionPenaltyRate` from the market's
 gas-price EWMA and the transaction's gas price. Supply `builderCode`, `feeIncentiveBalance` and, for
-account-capped budget sizing, `accountBalance` to reflect the account being quoted. The fee
+account-capped budget sizing, `accountBalance` to reflect the account being quoted. For the sponsor
+subsidy also supply `feeIncentiveSubsidyRate`, the market's rate from
+`read.queue(m).protocol.feeIncentiveSubsidyRate`: from Predict Version 6 each underlying can have
+its own. Omitted, it is zero, so the preview assumes no subsidy and never understates cost. The fee
 **policy** is a per-market snapshot taken at creation: read it with `read.feePolicy(market)`, one
 object read. Don't use `cost.SHIPPED_FEE_POLICY` for a live market. It is the code default, and
 neither recorded deployment's template matches it: both charge about twice its trading fee, ramp the

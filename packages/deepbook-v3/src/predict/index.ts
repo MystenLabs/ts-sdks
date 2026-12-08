@@ -194,7 +194,10 @@ export type {
 	RecordFundsReceipt,
 	QueuedRefundReceipt,
 	ExpiryPnlRealizedReceipt,
+	// Per-underlying fee schedules (Predict Version 6).
+	UnderlyingFeesUpdateReceipt,
 } from './decode.js';
+export type { FeeScheduleTerms, UnderlyingFeeSchedule } from './reads/fees.js';
 // The signed sum of `decode.expiryPnlRealized` receipts: the pool's gross realized P&L, raw.
 export { realizedPnlRaw } from './decode.js';
 

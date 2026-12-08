@@ -913,14 +913,15 @@ export interface CreateAndShareExpiryMarketWithBandOptions {
  * `create_and_share_expiry_market` with the new market's mint entry band narrowed
  * to `[min_entry_probability, max_entry_probability]`, aborting unless the
  * deployable expiry is `expected_expiry` when that is set. The other two creation
- * entrypoints call this with `[0, u64::MAX]`, which keeps the template's band.
+ * entrypoints call this with `[0, u64::MAX]`, which keeps the copied band: the
+ * underlying's own when it has a fee schedule
+ * (`protocol_config::set_underlying_fees`), otherwise the template's.
  *
  * The band can only tighten: each side keeps the tighter of the requested value
- * and the template's, so a bound looser than the template leaves that side at the
- * template's, and the call aborts when the two bands do not overlap. Like every
- * snapshotted term, the band is fixed for the market's life, and `MarketCreated`
- * reports it. A keeper uses this to admit fewer mints in markets open across a
- * chosen window.
+ * and the copied band's, so a looser bound leaves that side at the copied band's,
+ * and the call aborts when the two bands do not overlap. Like every snapshotted
+ * term, the band is fixed for the market's life, and `MarketCreated` reports it. A
+ * keeper uses this to admit fewer mints in markets open across a chosen window.
  */
 export function createAndShareExpiryMarketWithBand(
 	options: CreateAndShareExpiryMarketWithBandOptions,

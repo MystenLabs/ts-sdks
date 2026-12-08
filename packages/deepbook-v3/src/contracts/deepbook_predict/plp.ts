@@ -782,7 +782,7 @@ export interface FinishFlushOptions {
  * idle. A head larger than the room left fills to the room, spends flush budget,
  * and keeps its remainder queued at a rescaled limit; a head with no usable room
  * carries untouched and spends none. Either way the pass stops, so an unbounded
- * budget does not mean every queued request is processed (RP-23).
+ * budget does not mean every queued request is procd (RP-23).
  *
  * Because queueing is permissionless and a refunded request returns its escrow in
  * the same transaction, an operator should bound both budgets in production rather
@@ -933,11 +933,12 @@ export interface WithdrawFeeIncentivesOptions {
  *
  * Reaches the reserve only. Incentives already allocated to a live market stay in
  * that market's `fee_incentive_balance` and return to the reserve when its
- * settled-market sweep runs, after which they can be withdrawn here; setting
- * `protocol_config::set_fee_incentive_subsidy_rate` to zero stops them being spent
- * in the meantime. The per-expiry lifetime allocation counters are not credited
- * back: they bound what a market may ever receive, and a withdrawal does not
- * change what a market already received.
+ * settled-market sweep runs, after which they can be withdrawn here. A zero
+ * subsidy rate stops them being spent in the meantime: the rate of the
+ * underlying's fee schedule (`protocol_config::set_underlying_fees`) when it has
+ * one, otherwise `protocol_config::set_fee_incentive_subsidy_rate`. The per-expiry
+ * lifetime allocation counters are not credited back: they bound what a market may
+ * ever receive, and a withdrawal does not change what a market already received.
  *
  * Not gated on the valuation flag, in either stage of a flush: the reserve is
  * excluded from PLP NAV and no flush figure, frozen or live, reads it, so a

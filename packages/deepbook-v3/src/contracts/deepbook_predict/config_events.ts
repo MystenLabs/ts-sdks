@@ -30,6 +30,15 @@ export const FeeBandsUpdated = new MoveStruct({
 		onchain_timestamp_ms: U64,
 	},
 });
+export const UnderlyingFeesUpdated = new MoveStruct({
+	name: `${$moduleName}::UnderlyingFeesUpdated`,
+	fields: {
+		propbook_underlying_id: bcs.u32(),
+		fees: bcs.vector(U64),
+		fee_bands: bcs.vector(U64),
+		onchain_timestamp_ms: U64,
+	},
+});
 export const PricingConfigUpdated = new MoveStruct({
 	name: `${$moduleName}::PricingConfigUpdated`,
 	fields: {
@@ -147,8 +156,8 @@ export const MarketCreated = new MoveStruct({
 		base_fee: U64,
 		min_fee: U64,
 		/**
-		 * The market's own mint entry band: the template's, or narrower when the
-		 * lifecycle-cap holder narrowed it at creation.
+		 * The market's own mint entry band: its underlying's or the template's, or
+		 * narrower when the lifecycle-cap holder narrowed it at creation.
 		 */
 		min_entry_probability: U64,
 		max_entry_probability: U64,

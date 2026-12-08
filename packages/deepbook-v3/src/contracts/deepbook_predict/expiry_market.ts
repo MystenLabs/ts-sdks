@@ -950,10 +950,10 @@ export interface QuoteMintOptions {
  * at the clock, for SDK and devInspect previews. `exact_quantity` quotes
  * `min_quantity` exactly; otherwise the largest quantity whose premium fits
  * `max_premium`, at least `min_quantity`. No builder fee. The fee subsidy is the
- * configured rate capped by the market's incentive balance, and `penalty_fee` is
- * always 0. Gated only on the pricer binding (`EWrongPricer`) and `now < expiry`
- * (`EInvalidOrderTiming`). Aborts `EOrderFailsLimits` when the mint would be
- * refused at the clock.
+ * rate of the market's underlying capped by the market's incentive balance, and
+ * `penalty_fee` is always 0. Gated only on the pricer binding (`EWrongPricer`) and
+ * `now < expiry` (`EInvalidOrderTiming`). Aborts `EOrderFailsLimits` when the mint
+ * would be refused at the clock.
  */
 export function quoteMint(options: QuoteMintOptions) {
 	const packageAddress =
@@ -2783,9 +2783,10 @@ export interface CommitOptions<W extends BcsType<any>> {
  * `deepbook_predict_math` library builds, from a Pyth-verified Lazer update.
  * Stores the spot, the envelope time (the tick the fill prices at), and the feed's
  * generation time. For a mint it also reserves the fee subsidy,
- * `min(subsidy_bound * fee_incentive_subsidy_rate, incentives left)`, records the
- * rate and amount, and returns the reservation for the companion to escrow with
- * the order. A sell returns a zero balance.
+ * `min(subsidy_bound * rate, incentives left)` at the market's underlying's rate
+ * (`protocol_config::fee_incentive_subsidy_rate_for`), records the rate and
+ * amount, and returns the reservation for the companion to escrow with the order.
+ * A sell returns a zero balance.
  *
  * The price must be the receipt's: its Pyth feed and channel, an envelope at
  * exactly τ or one tick of that channel later (the backup tick), a generation time

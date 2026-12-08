@@ -158,6 +158,31 @@ describe('marketQueueState', () => {
 		).toBe(other);
 	});
 
+	test("from Version 6 the incentive rate is the market's underlying's, older targets read the global", async () => {
+		// Testnet's call targets compile Version 6: the read asks for the rate of the market's own
+		// underlying, passing `propbook_underlying_id`'s result.
+		const own = queueClient(scenario({ subsidyRate: 0n, underlyingSubsidyRate: 100_000_000n }));
+		const v6 = await marketQueueState(own.client, config, MARKET);
+		expect(v6.protocol.feeIncentiveSubsidyRate).toBe(100_000_000n);
+		const data = own.simulated[0].getData();
+		const targets = moveCallTargets(own.simulated[0]);
+		expect(targets).toContain('protocol_config::fee_incentive_subsidy_rate_for');
+		expect(targets).not.toContain('protocol_config::fee_incentive_subsidy_rate');
+		const rateFor = data.commands.find(
+			(c) => c.MoveCall?.function === 'fee_incentive_subsidy_rate_for',
+		)!.MoveCall!;
+		const underlyingIdx = targets.indexOf('expiry_market::propbook_underlying_id');
+		expect(rateFor.arguments[1]).toMatchObject({ Result: underlyingIdx });
+
+		// A call target that compiles Version 5 has no per-underlying getter: it reads the global.
+		const global = queueClient(scenario({ subsidyRate: 0n, underlyingSubsidyRate: 100_000_000n }));
+		const v5 = await marketQueueState(global.client, config, MARKET, { predictCurrentVersion: 5n });
+		expect(v5.protocol.feeIncentiveSubsidyRate).toBe(0n);
+		expect(moveCallTargets(global.simulated[0])).not.toContain(
+			'protocol_config::fee_incentive_subsidy_rate_for',
+		);
+	});
+
 	test('owner reads need the quote coin type', async () => {
 		const { client } = queueClient(scenario());
 		await expect(marketQueueState(client, config, MARKET, { owner: OWNER })).rejects.toThrow();
@@ -273,10 +298,11 @@ describe('execution mode and the watermark', () => {
 		expect(executionModeFor(3n, false)).toBe('immediate');
 		expect(executionModeFor(3n, true)).toBe('awaiting-cutover');
 		expect(executionModeFor(4n, true)).toBe('delayed');
-		// Version 5's watermark is the code constant these bindings compile (the Mainnet number).
+		// Version 6's watermark is the code constant these bindings compile (the Mainnet number).
 		expect(executionModeFor(5n, true)).toBe('delayed');
+		expect(executionModeFor(6n, true)).toBe('delayed');
 		// A watermark above the Predict code this SDK calls retires it.
-		expect(executionModeFor(6n, true)).toBe('retired');
+		expect(executionModeFor(7n, true)).toBe('retired');
 		// A config pins the version its call target compiles: one still on Predict v4 compiles 4.
 		expect(executionModeFor(5n, true, true, 4n)).toBe('retired');
 		// Mainnet's Predict v5 compiles 5.
@@ -286,8 +312,15 @@ describe('execution mode and the watermark', () => {
 		expect(executionModeFor(6n, true, true, MAINNET_CONFIG.packages.predictCurrentVersion)).toBe(
 			'retired',
 		);
+		// Testnet's Predict v11 compiles 6, so it keeps trading through the bump to 6.
 		expect(executionModeFor(5n, true, true, TESTNET_CONFIG.packages.predictCurrentVersion)).toBe(
 			'delayed',
+		);
+		expect(executionModeFor(6n, true, true, TESTNET_CONFIG.packages.predictCurrentVersion)).toBe(
+			'delayed',
+		);
+		expect(executionModeFor(7n, true, true, TESTNET_CONFIG.packages.predictCurrentVersion)).toBe(
+			'retired',
 		);
 		expect(executionModeFor(4n, false)).toBe('unsupported');
 		// The Predict upgrade recorded without the order-flow package.
