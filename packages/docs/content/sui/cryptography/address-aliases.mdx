@@ -53,12 +53,15 @@ one.
 
 An address in `remove` that isn't an alias is skipped, not an error, so a mistyped address or the
 wrong address form leaves the key you meant to retire in place. Call `prepare()` first and check
-`alreadyRemoved` (and `alreadyAdded`) before `run()`.
+`alreadyRemoved` (and `alreadyAdded`) before `run()`. An address an earlier run already removed is
+listed there too, so after the removal lands, a rerun guarded this way stops at that check.
 
 `prepare()` reads the alias set and returns the plan. `run()` signs, executes and waits for each
 step. It uses the plan from `prepare()` if nothing has used it yet; otherwise it plans again from
 the alias set. After a failure, call `run()` again, on the same update or a new one with the same
-options, and it finishes what's left. After a success, running it again does nothing.
+options, and it finishes what's left. After a success, `run()` on its own does nothing, while the
+guarded examples on this page stop at their `alreadyRemoved` check. Once `run()` executes a step,
+the step methods throw until you call `prepare()` again.
 
 ## Signing order
 

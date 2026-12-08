@@ -25,7 +25,11 @@ export interface UpdateAddressAliasesOptions {
 	signer: Signer;
 	/** Signers whose addresses become aliases of the account. */
 	add?: Signer[];
-	/** Addresses to take out of the account's alias set. */
+	/**
+	 * Addresses to take out of the account's alias set. One that isn't an alias (a mistyped address,
+	 * or the wrong address form) is skipped, not an error, and `run()` doesn't report it: call
+	 * `prepare()` and check `alreadyRemoved` before `run()`.
+	 */
 	remove?: string[];
 }
 
@@ -68,7 +72,8 @@ export interface AddressAliasUpdate {
 	 * Signs, executes and waits for each step, yielding after each one. Before submitting, it checks
 	 * that each signature was made with the key its signer reported. It uses the plan from the last
 	 * `prepare()` if no step method or earlier `run()` has used it; otherwise it plans again from
-	 * the chain, so calling it again finishes an update that stopped partway.
+	 * the chain, so calling it again finishes an update that stopped partway. Each executed step
+	 * clears the stored plan, so the step methods need a new `prepare()` after that.
 	 */
 	run(options?: { signal?: AbortSignal }): AsyncGenerator<AddressAliasStepResult>;
 }
@@ -161,6 +166,8 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 	let objectId: string | undefined;
 
 	async function prepare({ signal }: { signal?: AbortSignal } = {}): Promise<AddressAliasPlan> {
+		// A plan from an earlier `prepare()` is stale once a new one starts, even if this one throws.
+		unused = false;
 		// Read for the alias set's object ID and whether `enable` is needed. The other checks only
 		// turn would-be Move aborts and signature failures into clearer errors.
 		const { addressAliases } = await client.core.getAddressAliases({ address, signal });
@@ -235,7 +242,7 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 		};
 	}
 
-	function stepOf<T extends AddressAliasStepName>(step: T) {
+	function stepOf(step: AddressAliasStepName) {
 		if (!steps) throw new AddressAliasError(`Call prepare() before ${step}()`);
 		const found = steps.find((s) => s.step === step);
 		if (!found) throw new AddressAliasError(`This update has no ${step} step`);
@@ -282,6 +289,10 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 				include: { effects: true },
 				signal,
 			});
+			// The chain has moved on, so any stored plan, including one a prepare() made while this
+			// run was paused, is stale.
+			steps = undefined;
+			unused = false;
 			if (result.FailedTransaction) {
 				throw new AddressAliasError(
 					`The ${step} transaction ${result.FailedTransaction.digest} failed: ${result.FailedTransaction.status.error?.message}`,

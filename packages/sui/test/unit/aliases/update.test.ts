@@ -214,6 +214,37 @@ describe('updateAddressAliases', () => {
 		expect(read).toHaveBeenCalledTimes(1);
 	});
 
+	it('does not reuse a plan once a later prepare() starts, even if it throws', async () => {
+		const { client } = mockClient([account]);
+		const read = vi.spyOn(client.core, 'getAddressAliases');
+		vi.spyOn(Transaction.prototype, 'build').mockResolvedValue(new Uint8Array([1, 2, 3]));
+		const update = updateAddressAliases({ client, signer: ed, add: [a] });
+		await update.prepare();
+		read.mockRejectedValueOnce(new Error('network down'));
+		await expect(update.prepare()).rejects.toThrow('network down');
+		read.mockClear();
+		expect(await steps(update.run())).toEqual(['add']);
+		expect(read).toHaveBeenCalledTimes(1);
+	});
+
+	it('clears the stored plan once run() executes a step', async () => {
+		const { client } = mockClient([account]);
+		vi.spyOn(Transaction.prototype, 'build').mockResolvedValue(new Uint8Array([1, 2, 3]));
+		const update = updateAddressAliases({ client, signer: ed, add: [a] });
+		await update.prepare();
+		const run = update.run();
+		await run.next();
+		expect(() => update.add()).toThrow(/Call prepare\(\)/);
+		// A prepare() while the run is paused is stale once the run executes another step.
+		const two = updateAddressAliases({ client, signer: ed, add: [b], remove: [account] });
+		await two.prepare();
+		const paused = two.run();
+		await paused.next(); // add
+		await two.prepare();
+		await paused.next(); // remove
+		expect(() => two.add()).toThrow(/Call prepare\(\)/);
+	});
+
 	it('removes with a new signer when the current signer is no longer an alias', async () => {
 		const x = Ed25519Keypair.generate().toSuiAddress();
 		const { client } = mockClient([a.toSuiAddress(), x]);
