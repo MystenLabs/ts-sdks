@@ -91,9 +91,15 @@ describe('updateAddressAliases', () => {
 			]);
 			expect(await aliasesOf(account)).toEqual([hybrid.toSuiAddress()]);
 
-			// The old key is no longer an alias, so the same update fails before any prompt.
+			// Running the same update again does nothing, with no prompts, though the current signer's
+			// key is no longer an alias.
 			log.length = 0;
-			await expect(updateAddressAliases(options).prepare()).rejects.toThrow(/is not an alias of/);
+			expect(await updateAddressAliases(options).prepare()).toEqual({
+				steps: [],
+				alreadyAdded: [hybrid.toSuiAddress()],
+				alreadyRemoved: [account],
+			});
+			expect(await collect(updateAddressAliases(options).run())).toEqual([]);
 			expect(log).toEqual([]);
 
 			const signer = new AccountSigner(hybrid, { address: account });
@@ -117,15 +123,6 @@ describe('updateAddressAliases', () => {
 			expect(log).toEqual(['next:message', 'alias:transaction', 'next:transaction']);
 			expect(await aliasesOf(account)).toEqual([next.toSuiAddress()]);
 
-			// Applying an add again fails on what's already done.
-			await expect(
-				updateAddressAliases({
-					client,
-					signer: new AccountSigner(next, { address: account }),
-					add: [next],
-				}).prepare(),
-			).rejects.toThrow(/is already an alias of/);
-
 			// Without a new signer, the current signer can't remove its own key.
 			expect(() =>
 				updateAddressAliases({
@@ -137,7 +134,7 @@ describe('updateAddressAliases', () => {
 		},
 	);
 
-	it('runs steps by hand and does not resume', async () => {
+	it('runs steps by hand, and resumes when run again', async () => {
 		const client = toolbox.grpcClient;
 		const ed = Ed25519Keypair.generate();
 		const account = ed.toSuiAddress();
@@ -156,16 +153,17 @@ describe('updateAddressAliases', () => {
 			await client.core.waitForTransaction({ result });
 		}
 
-		const update = updateAddressAliases({ client, signer: ed, add: [a, b] });
-		expect((await update.prepare()).map((s) => s.step)).toEqual(['enable', 'add']);
+		const options = { client, signer: ed, add: [a, b], remove: [account] };
+		const update = updateAddressAliases(options);
+		expect((await update.prepare()).steps.map((s) => s.step)).toEqual(['enable', 'add', 'remove']);
 		await execute(update.enable(), ed);
-
-		// The remaining step methods still work after a stop, but the same input fails on what's done.
 		await execute(update.add(), ed);
-		await expect(
-			updateAddressAliases({ client, signer: ed, add: [a, b] }).prepare(),
-		).rejects.toThrow(/is already an alias of/);
-		expect(await aliasesOf(account)).toEqual([account, a.toSuiAddress(), b.toSuiAddress()].sort());
+
+		// Stopped before `remove`: running the same update again runs only `remove`.
+		const resumed = updateAddressAliases(options);
+		expect((await resumed.prepare()).steps.map((s) => s.step)).toEqual(['remove']);
+		expect((await collect(resumed.run())).map((s) => s.step)).toEqual(['remove']);
+		expect(await aliasesOf(account)).toEqual([a.toSuiAddress(), b.toSuiAddress()].sort());
 	});
 
 	it('rejects bad inputs before any transaction', async () => {
@@ -223,9 +221,10 @@ describe('updateAddressAliases', () => {
 			updateAddressAliases({ client, signer: ed, add: eight }).prepare(),
 		).rejects.toThrow(/more than 8/);
 
-		await expect(
-			updateAddressAliases({ client, signer: ed, remove: [other.toSuiAddress()] }).prepare(),
-		).rejects.toThrow(/is not an alias of/);
+		// Nothing to remove, so nothing to do.
+		expect(
+			await updateAddressAliases({ client, signer: ed, remove: [other.toSuiAddress()] }).prepare(),
+		).toEqual({ steps: [], alreadyAdded: [], alreadyRemoved: [other.toSuiAddress()] });
 
 		expect(() =>
 			updateAddressAliases({ client, signer: ed, add: [other], remove: [other.toSuiAddress()] }),

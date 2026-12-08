@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { basename, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, join } from 'node:path';
 import { ModuleRegistry } from './module-registry.js';
 import { MoveModuleBuilder } from './move-module-builder.js';
 import { existsSync, statSync } from 'node:fs';
@@ -30,7 +30,6 @@ export {
 	type BcsOverride,
 	type BcsOverrides,
 } from './config.js';
-import { sdkModuleResolver } from './config.js';
 
 export async function generateFromPackageSummary({
 	package: pkg,
@@ -42,9 +41,6 @@ export async function generateFromPackageSummary({
 	errorClass,
 	packageIdentities,
 	configDir,
-	suiImportPath,
-	pruneUtils = false,
-	utilsHelpers,
 }: {
 	package: PackageConfig;
 	prune: boolean;
@@ -64,25 +60,7 @@ export async function generateFromPackageSummary({
 	 * loaded through the CLI. Defaults to the current working directory.
 	 */
 	configDir?: string;
-	/** See the `suiImportPath` config option. Relative paths resolve against `configDir`. */
-	suiImportPath?: string;
-	/** See the `pruneUtils` config option. */
-	pruneUtils?: boolean;
-	/**
-	 * Utils helpers imported so far in this codegen run. Required with `pruneUtils`: share one set
-	 * across the calls of a run that write to the same `outputDir`, so a pruned utils file covers
-	 * every package.
-	 */
-	utilsHelpers?: Set<string>;
 }) {
-	if (pruneUtils && !utilsHelpers) {
-		throw new Error(
-			'pruneUtils needs utilsHelpers: pass one Set shared by every call that writes to the same outputDir',
-		);
-	}
-	utilsHelpers ??= new Set();
-	const sdkModule = sdkModuleResolver({ suiImportPath, configDir, importExtension });
-	const utilsModule = `~outputRoot/utils/index${importExtension}`;
 	if (!pkg.path) {
 		throw new Error(`Package path is required (got ${pkg.package})`);
 	}
@@ -192,7 +170,6 @@ export async function generateFromPackageSummary({
 									includePhantomTypeParameters,
 									typeOriginsByPkgAndModule.get(pkgDir)?.get(moduleName),
 									isMainPackage(pkgDir) ? rootPackageId : undefined,
-									sdkModule,
 								),
 							};
 						}),
@@ -298,6 +275,8 @@ export async function generateFromPackageSummary({
 	const packageOutputDir = join(outputDir, packageName);
 	await rm(packageOutputDir, { recursive: true, force: true });
 
+	await generateUtils({ outputDir, errorClass });
+
 	await Promise.all(
 		modules.map(async (mod) => {
 			if ((mod.isMainPackage || !prune) && mod.builder.hasTypesOrFunctions()) {
@@ -327,7 +306,6 @@ export async function generateFromPackageSummary({
 				join(packageDir, fileRelToPackage),
 				await mod.builder.toString(packageDir, fileRelToPackage, outputDir),
 			);
-			importedNames(mod.builder, utilsModule).forEach((name) => utilsHelpers.add(name));
 		}),
 	);
 
@@ -348,7 +326,7 @@ export async function generateFromPackageSummary({
 	// An override that matched nothing is a misconfiguration (typo in the pattern, or the type was
 	// filtered out of generation).
 	if (configArgumentEntries.length > 0) {
-		const configBuilder = await generateConfigInterface({
+		await generateConfigInterface({
 			packageOutputDir,
 			outputDir,
 			packageName,
@@ -356,24 +334,8 @@ export async function generateFromPackageSummary({
 			resolverRequiredKeys,
 			stringlessConfigKeys,
 			importExtension,
-			sdkModule,
 		});
-		importedNames(configBuilder, utilsModule).forEach((name) => utilsHelpers.add(name));
 	}
-
-	await generateUtils({
-		outputDir,
-		errorClass,
-		helpers: pruneUtils ? utilsHelpers : undefined,
-		sdkModule,
-	});
-}
-
-/** The names `builder` imports from `module`, without `type` or local aliases. */
-function importedNames(builder: FileBuilder, module: string): string[] {
-	return [...(builder.imports.get(module) ?? [])].map(
-		(spec) => spec.replace(/^type /, '').split(' as ')[0],
-	);
 }
 
 /**
@@ -442,7 +404,6 @@ async function generateConfigInterface({
 	resolverRequiredKeys,
 	stringlessConfigKeys,
 	importExtension,
-	sdkModule,
 }: {
 	packageOutputDir: string;
 	outputDir: string;
@@ -453,7 +414,6 @@ async function generateConfigInterface({
 	/** Keys bound to a parameter that can't be supplied as an object id string. */
 	stringlessConfigKeys: Set<string>;
 	importExtension: ImportExtension;
-	sdkModule: (subpath: string) => string;
 }) {
 	const builder = new FileBuilder();
 	const utilsModule = `~outputRoot/utils/index${importExtension}`;
@@ -482,7 +442,7 @@ async function generateConfigInterface({
 		if (requiresResolver) {
 			const ctxName = builder.addImport(utilsModule, 'type ConfigResolverContext');
 			const objArgName = builder.addImport(
-				sdkModule('transactions'),
+				'@mysten/sui/transactions',
 				'type TransactionObjectArgument',
 			);
 			return stringlessConfigKeys.has(key)
@@ -506,34 +466,17 @@ async function generateConfigInterface({
 		join(packageOutputDir, 'config-arguments.ts'),
 		await builder.toString(packageOutputDir, 'config-arguments.ts', outputDir),
 	);
-	return builder;
 }
 
 async function generateUtils({
 	outputDir,
 	errorClass,
-	helpers,
-	sdkModule,
 }: {
 	outputDir: string;
 	errorClass?: ErrorClassConfig;
-	helpers?: Iterable<string>;
-	sdkModule: (subpath: string) => string;
 }) {
-	const utilsDir = join(outputDir, 'utils');
-	await mkdir(utilsDir, { recursive: true });
-	await writeFile(
-		join(utilsDir, 'index.ts'),
-		getUtilsContent(errorClass, {
-			helpers,
-			sdkModule: (subpath) => {
-				const module = sdkModule(subpath);
-				if (!isAbsolute(module)) return module;
-				const path = relative(resolve(utilsDir), module);
-				return path.startsWith('.') ? path : `./${path}`;
-			},
-		}),
-	);
+	await mkdir(join(outputDir, 'utils'), { recursive: true });
+	await writeFile(join(outputDir, 'utils', 'index.ts'), getUtilsContent(errorClass));
 }
 
 function resolveLocalMainPackageDir(

@@ -4,155 +4,49 @@
 import type { ErrorClassConfig } from './config.js';
 
 const ERROR_CLASS_SENTINEL = '__ERROR_CLASS__';
+const ERROR_IMPORT_SENTINEL = '__ERROR_IMPORT__';
 
-/** `@mysten/sui` subpaths the utils file imports, in emitted order, with their names in order. */
-const SDK_IMPORTS = {
-	bcs: [
-		'bcs',
-		'type BcsType',
-		'type TypeTag',
-		'TypeTagSerializer',
-		'BcsStruct',
-		'BcsEnum',
-		'BcsTuple',
-	],
-	utils: ['normalizeStructTag', 'normalizeSuiAddress'],
-	transactions: ['type TransactionArgument', 'type TransactionObjectArgument', 'isArgument'],
-	client: ['type ClientWithCoreApi', 'type SuiClientTypes'],
-} as const;
-
-type SdkSubpath = keyof typeof SDK_IMPORTS;
-
-interface UtilsPiece {
-	name: string;
-	/** Names generated code can import from this piece. */
-	exports: string[];
-	/** `@mysten/sui` names the piece uses, by subpath. */
-	sdk: Partial<Record<SdkSubpath, string[]>>;
-	/** Other pieces the piece uses. */
-	requires: string[];
-	/** Pieces in a section are preceded by its header comment. */
-	section?: string;
-	code: string;
-}
-
-export interface UtilsContentOptions {
-	/**
-	 * Names the generated modules import from utils. Only the helpers providing them, and the
-	 * helpers those use, are emitted. Omit to emit every helper.
-	 */
-	helpers?: Iterable<string>;
-	/** Import specifier for a `@mysten/sui` subpath. Defaults to `@mysten/sui/<subpath>`. */
-	sdkModule?: (subpath: string) => string;
-}
-
-export function getUtilsContent(
-	errorClass?: ErrorClassConfig,
-	{ helpers, sdkModule = (subpath) => `@mysten/sui/${subpath}` }: UtilsContentOptions = {},
-): string {
-	const included = helpers ? requiredPieces(helpers) : new Set(PIECES.map((p) => p.name));
-	const pieces = PIECES.filter((piece) => included.has(piece.name));
-
+export function getUtilsContent(errorClass?: ErrorClassConfig): string {
 	const useDefault = !errorClass || errorClass.name === 'Error';
-	const usesError = pieces.some((piece) => piece.code.includes(ERROR_CLASS_SENTINEL));
-	const errorImport =
-		useDefault || !usesError
-			? ''
-			: `import { ${errorClass.name} } from ${JSON.stringify(errorClass.source)};\n`;
+	const errorImport = useDefault
+		? ''
+		: `import { ${errorClass.name} } from ${JSON.stringify(errorClass.source)};\n`;
 	const errorName = useDefault ? 'Error' : errorClass.name;
-
-	const imports = (Object.keys(SDK_IMPORTS) as SdkSubpath[]).flatMap((subpath) => {
-		const used = new Set(pieces.flatMap((piece) => piece.sdk[subpath] ?? []));
-		const names = SDK_IMPORTS[subpath].filter((name) => used.has(name));
-		return names.length ? [importStatement(names, sdkModule(subpath))] : [];
-	});
-
-	let body = '';
-	let section: string | undefined;
-	for (const piece of pieces) {
-		if (piece.section && piece.section !== section) body += SECTION_HEADERS[piece.section];
-		section = piece.section;
-		body += piece.code;
-	}
-
-	const content = `${errorImport}\n${imports.join('\n')}\n\n${body.trimEnd()}\n`;
-	return content.replaceAll(ERROR_CLASS_SENTINEL, errorName);
+	return content
+		.replaceAll(ERROR_CLASS_SENTINEL, errorName)
+		.replace(ERROR_IMPORT_SENTINEL, errorImport);
 }
 
-/** The pieces providing `helpers`, plus everything they require. */
-function requiredPieces(helpers: Iterable<string>): Set<string> {
-	const byExport = new Map(PIECES.flatMap((piece) => piece.exports.map((name) => [name, piece])));
-	const byName = new Map(PIECES.map((piece) => [piece.name, piece]));
-	const result = new Set<string>();
-	const visit = (piece: UtilsPiece) => {
-		if (result.has(piece.name)) return;
-		result.add(piece.name);
-		piece.requires.forEach((name) => visit(byName.get(name)!));
-	};
-	for (const helper of helpers) {
-		const piece = byExport.get(helper);
-		if (!piece) throw new Error(`Unknown utils helper ${helper}`);
-		visit(piece);
-	}
-	return result;
-}
+const content = /* ts */ `__ERROR_IMPORT__
+import {
+	bcs,
+	type BcsType,
+	type TypeTag,
+	TypeTagSerializer,
+	BcsStruct,
+	BcsEnum,
+	BcsTuple,
+} from '@mysten/sui/bcs';
+import { normalizeStructTag, normalizeSuiAddress } from '@mysten/sui/utils';
+import {
+	type TransactionArgument,
+	type TransactionObjectArgument,
+	isArgument,
+} from '@mysten/sui/transactions';
+import { type ClientWithCoreApi, type SuiClientTypes } from '@mysten/sui/client';
 
-/** One import, on one line when it fits in 100 columns, as prettier would print it. */
-function importStatement(names: readonly string[], specifier: string) {
-	const line = `import { ${names.join(', ')} } from '${specifier}';`;
-	return line.length <= 100
-		? line
-		: `import {\n${names.map((name) => `\t${name},\n`).join('')}} from '${specifier}';`;
-}
-
-const SECTION_HEADERS: Record<string, string> = {
-	config: /* ts */ `/* -------------------------- Config-mapped arguments -------------------------- */
-
-`,
-	typeTags: /* ts */ `/* -------------------------- Move type tags -------------------------- */
-
-`,
-};
-
-const PIECES: UtilsPiece[] = [
-	{
-		name: 'addresses',
-		exports: [],
-		sdk: { utils: ['normalizeSuiAddress'] },
-		requires: [],
-		code: /* ts */ `const MOVE_STDLIB_ADDRESS = normalizeSuiAddress('0x1');
+const MOVE_STDLIB_ADDRESS = normalizeSuiAddress('0x1');
 const SUI_FRAMEWORK_ADDRESS = normalizeSuiAddress('0x2');
 
-`,
-	},
-	{
-		name: 'RawTransactionArgument',
-		exports: ['RawTransactionArgument'],
-		sdk: { transactions: ['type TransactionArgument'] },
-		requires: [],
-		code: /* ts */ `export type RawTransactionArgument<T> = T | TransactionArgument;
+export type RawTransactionArgument<T> = T | TransactionArgument;
 
-`,
-	},
-	{
-		name: 'getOptions',
-		exports: ['GetOptions', 'GetManyOptions'],
-		sdk: { client: ['type ClientWithCoreApi', 'type SuiClientTypes'] },
-		requires: [],
-		code: /* ts */ `export type GetOptions<Include extends Omit<SuiClientTypes.ObjectInclude, 'content'> = {}> =
+export type GetOptions<Include extends Omit<SuiClientTypes.ObjectInclude, 'content'> = {}> =
 	SuiClientTypes.GetObjectOptions<Include> & { client: ClientWithCoreApi };
 
 export type GetManyOptions<Include extends Omit<SuiClientTypes.ObjectInclude, 'content'> = {}> =
 	SuiClientTypes.GetObjectsOptions<Include> & { client: ClientWithCoreApi };
 
-`,
-	},
-	{
-		name: 'getPureBcsSchema',
-		exports: ['getPureBcsSchema'],
-		sdk: { bcs: ['bcs', 'type BcsType', 'type TypeTag', 'TypeTagSerializer'] },
-		requires: ['addresses'],
-		code: /* ts */ `export function getPureBcsSchema(typeTag: string | TypeTag): BcsType<any> | null {
+export function getPureBcsSchema(typeTag: string | TypeTag): BcsType<any> | null {
 	const parsedTag = typeof typeTag === 'string' ? TypeTagSerializer.parseFromStr(typeTag) : typeTag;
 
 	if ('u8' in parsedTag) {
@@ -205,14 +99,7 @@ export type GetManyOptions<Include extends Omit<SuiClientTypes.ObjectInclude, 'c
 	return null;
 }
 
-`,
-	},
-	{
-		name: 'normalizeMoveArguments',
-		exports: ['normalizeMoveArguments'],
-		sdk: { transactions: ['type TransactionArgument', 'isArgument'] },
-		requires: ['getPureBcsSchema', 'stringify'],
-		code: /* ts */ `export function normalizeMoveArguments(
+export function normalizeMoveArguments(
 	args: unknown[] | object,
 	argTypes: readonly (string | null)[],
 	parameterNames?: string[],
@@ -303,15 +190,9 @@ export type GetManyOptions<Include extends Omit<SuiClientTypes.ObjectInclude, 'c
 	return normalizedArgs;
 }
 
-`,
-	},
-	{
-		name: 'ConfigResolverContext',
-		exports: ['ConfigResolverContext'],
-		sdk: {},
-		requires: [],
-		section: 'config',
-		code: /* ts */ `/** Context passed to config resolver functions. */
+/* -------------------------- Config-mapped arguments -------------------------- */
+
+/** Context passed to config resolver functions. */
 export interface ConfigResolverContext {
 	/**
 	 * The matched parameter's own instantiated type arguments (not the whole function's type
@@ -331,48 +212,21 @@ export interface ConfigResolverContext {
 	parameterIndex: number;
 }
 
-`,
-	},
-	{
-		name: 'ConfigObjectValue',
-		exports: ['ConfigObjectValue'],
-		sdk: { transactions: ['type TransactionObjectArgument'] },
-		requires: [],
-		section: 'config',
-		code: /* ts */ `/**
+/**
  * A non-callback transaction argument in a generated config object, used for keys whose matched
  * parameter can't be supplied as an object id string.
  */
 export type ConfigObjectValue = Exclude<TransactionObjectArgument, (...args: never[]) => unknown>;
 
-`,
-	},
-	{
-		name: 'ConfigValue',
-		exports: ['ConfigValue'],
-		sdk: {},
-		requires: ['ConfigObjectValue'],
-		section: 'config',
-		code: /* ts */ `/**
+/**
  * A plain value in a generated config object: an object id or a non-callback transaction
  * argument. Keys that can resolve multiple bindings are typed as resolver functions instead.
  */
 export type ConfigValue = string | ConfigObjectValue;
 
-`,
-	},
-	{
-		name: 'typeTags',
-		// Exports `TypeArgument` and `TypeTagOptions`, but only for the Move* classes that use them.
-		exports: [],
-		sdk: {
-			bcs: ['type BcsType', 'TypeTagSerializer'],
-			utils: ['normalizeStructTag'],
-			client: ['type ClientWithCoreApi'],
-		},
-		requires: ['stringify'],
-		section: 'typeTags',
-		code: /* ts */ `/** A type argument: a type tag string, or a BCS type whose name is a Move type. */
+/* -------------------------- Move type tags -------------------------- */
+
+/** A type argument: a type tag string, or a BCS type whose name is a Move type. */
 export type TypeArgument = string | BcsType<any>;
 
 export interface TypeTagOptions {
@@ -478,15 +332,7 @@ async function resolveBuiltTypeTag(
 	return normalizeStructTag(type);
 }
 
-`,
-	},
-	{
-		name: 'MoveStruct',
-		exports: ['MoveStruct'],
-		sdk: { bcs: ['BcsStruct'], client: ['type ClientWithCoreApi', 'type SuiClientTypes'] },
-		requires: ['typeTags', 'getOptions'],
-		section: 'typeTags',
-		code: /* ts */ `export class MoveStruct<
+export class MoveStruct<
 	T extends Record<string, BcsType<any>>,
 	const Name extends string = string,
 > extends BcsStruct<T, Name> {
@@ -557,15 +403,7 @@ async function resolveBuiltTypeTag(
 	}
 }
 
-`,
-	},
-	{
-		name: 'MoveEnum',
-		exports: ['MoveEnum'],
-		sdk: { bcs: ['BcsEnum'], client: ['type ClientWithCoreApi'] },
-		requires: ['typeTags'],
-		section: 'typeTags',
-		code: /* ts */ `export class MoveEnum<
+export class MoveEnum<
 	T extends Record<string, BcsType<any> | null>,
 	const Name extends string,
 > extends BcsEnum<T, Name> {
@@ -580,15 +418,7 @@ async function resolveBuiltTypeTag(
 	}
 }
 
-`,
-	},
-	{
-		name: 'MoveTuple',
-		exports: ['MoveTuple'],
-		sdk: { bcs: ['BcsTuple'], client: ['type ClientWithCoreApi'] },
-		requires: ['typeTags'],
-		section: 'typeTags',
-		code: /* ts */ `export class MoveTuple<
+export class MoveTuple<
 	const T extends readonly BcsType<any>[],
 	const Name extends string,
 > extends BcsTuple<T, Name> {
@@ -603,14 +433,7 @@ async function resolveBuiltTypeTag(
 	}
 }
 
-`,
-	},
-	{
-		name: 'stringify',
-		exports: [],
-		sdk: {},
-		requires: [],
-		code: /* ts */ `function stringify(val: unknown) {
+function stringify(val: unknown) {
 	if (typeof val === 'object') {
 		return JSON.stringify(val, (_key, value) =>
 			typeof value === 'bigint' ? value.toString() : value,
@@ -622,6 +445,4 @@ async function resolveBuiltTypeTag(
 
 	return val;
 }
-`,
-	},
-];
+`;

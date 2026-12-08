@@ -6,12 +6,10 @@ import { SuiClientError } from '../client/errors.js';
 import type { Signer } from '../cryptography/keypair.js';
 import type { PublicKey } from '../cryptography/publickey.js';
 import { Transaction } from '../transactions/Transaction.js';
+import { SUI_ADDRESS_ALIAS_STATE_OBJECT_ID } from '../utils/constants.js';
 import { normalizeSuiAddress } from '../utils/sui-types.js';
 import { parseSignature } from '../verify/verify.js';
-import * as addressAlias from './contracts/0x2/address_alias.js';
 
-/** The shared `0x2::address_alias::AddressAliasState` object. */
-const ADDRESS_ALIAS_STATE_ID = '0xa';
 /** `MAX_ALIASES` in `0x2::address_alias`. */
 const MAX_ALIASES = 8;
 
@@ -43,12 +41,21 @@ export interface AddressAliasStepResult {
 	digest: string;
 }
 
+export interface AddressAliasPlan {
+	/** The transactions to run, in order. Empty when there's nothing left to do. */
+	steps: AddressAliasStep[];
+	/** Addresses of signers in `add` that are already aliases, so aren't added again. */
+	alreadyAdded: string[];
+	/** Addresses in `remove` that aren't aliases, so aren't removed. */
+	alreadyRemoved: string[];
+}
+
 export interface AddressAliasUpdate {
 	/**
-	 * Reads the account's alias set, checks the update against it, and asks each signer in `add` to
-	 * sign a personal message. Returns the transactions to run, in order.
+	 * Reads the account's alias set and plans what's left to do against it. Each signer that will
+	 * sign a transaction from `add` signs a personal message first.
 	 */
-	prepare(options?: { signal?: AbortSignal }): Promise<AddressAliasStep[]>;
+	prepare(options?: { signal?: AbortSignal }): Promise<AddressAliasPlan>;
 	/** The `enable` transaction, signed by the current signer. */
 	enable(): Transaction;
 	/** The `add` transaction, signed by the current signer. */
@@ -94,8 +101,9 @@ function checkSignedWith(signature: string, expected: PublicKey, role: string) {
 /**
  * Adds the addresses of the signers in `add` to an account's alias set, then removes the addresses
  * in `remove`, over up to three transactions: `enable` (only when the account has no alias set
- * yet), `add` and `remove`. It adds and removes exactly what it's given: an address in `add` that
- * is already an alias, or one in `remove` that isn't, is an error.
+ * yet), `add` and `remove`. It skips what's already done: a signer in `add` whose address is
+ * already an alias, and an address in `remove` that isn't one. Running it again after a partial
+ * failure finishes the update, and after success does nothing.
  *
  * Every transaction is signed by a key that is still an alias after it executes. `enable` and
  * `add` are signed by `signer`, and `remove` by the first signer in `add`, or by `signer` when
@@ -140,38 +148,53 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 	let steps: AddressAliasStep[] | undefined;
 	let objectId: string | undefined;
 
-	async function prepare({ signal }: { signal?: AbortSignal } = {}): Promise<AddressAliasStep[]> {
+	async function prepare({ signal }: { signal?: AbortSignal } = {}): Promise<AddressAliasPlan> {
 		// Read for the alias set's object ID and whether `enable` is needed. The other checks only
 		// turn would-be Move aborts and signature failures into clearer errors.
 		const { addressAliases } = await client.core.getAddressAliases({ address, signal });
 		objectId = addressAliases.objectId;
 		const aliases = addressAliases.aliases.map((a) => normalizeSuiAddress(a));
 
-		if (!aliases.some((a) => currentKey.verifyAddress(a))) {
+		// What's already done is skipped, so running an update again finishes it or does nothing.
+		const isAlias = (key: PublicKey) => aliases.some((a) => key.verifyAddress(a));
+		const toAdd = newSigners.filter(({ publicKey }) => !isAlias(publicKey));
+		const removing = toRemove.filter((a) => aliases.includes(a));
+
+		const planned: AddressAliasStep[] = [];
+		if (toAdd.length > 0) {
+			planned.push({ step: 'add', aliases: toAdd.map(({ alias }) => alias), signer });
+		}
+		if (removing.length > 0) {
+			planned.push({ step: 'remove', aliases: removing, signer: remover.signer });
+		}
+		if (!addressAliases.enabled && planned.length > 0) planned.unshift({ step: 'enable', signer });
+
+		// Signers are only checked for the steps they sign, so a finished update can run again.
+		if (planned.some((s) => s.signer === signer) && !isAlias(currentKey)) {
 			throw new AddressAliasError(
 				addressAliases.enabled
 					? `The current signer's key (${currentKey.toSuiAddress()}) is not an alias of ${address}`
 					: `Aliases of ${address} aren't enabled yet, so the current signer must be its own key, not ${currentKey.toSuiAddress()}`,
 			);
 		}
-		const present = newSigners.find(({ publicKey }) =>
-			aliases.some((a) => publicKey.verifyAddress(a)),
-		);
-		if (present) throw new AddressAliasError(`${present.alias} is already an alias of ${address}`);
-		const missing = toRemove.find((a) => !aliases.includes(a));
-		if (missing) throw new AddressAliasError(`${missing} is not an alias of ${address}`);
-		if (aliases.length + newSigners.length > MAX_ALIASES) {
+		if (aliases.length + toAdd.length > MAX_ALIASES) {
 			throw new AddressAliasError(
-				`Adding ${newSigners.length} aliases would give ${address} more than ${MAX_ALIASES}; remove some first`,
+				`Adding ${toAdd.length} aliases would give ${address} more than ${MAX_ALIASES}; remove some first`,
 			);
 		}
 
-		for (const { signer: s, publicKey, alias } of newSigners) {
+		// Each new signer that signs a transaction proves its key first: those being added, and the
+		// remover.
+		const proving = [...toAdd];
+		if (removing.length > 0 && newSigners.length > 0 && !toAdd.includes(newSigners[0])) {
+			proving.push(newSigners[0]);
+		}
+		for (const { signer: s, publicKey, alias } of proving) {
 			const message = new TextEncoder().encode(`Add ${alias} as an address alias of ${address}`);
 			const { signature } = await s.signPersonalMessage(message);
 			// The address added is the reported key's, so it must be the key that signs.
 			checkSignedWith(signature, publicKey, `signer to add (${alias})`);
-			// Not an alias yet, so check the signature against its own address.
+			// Check the key against its own address, not the account's alias set.
 			const result = await client.core.verifySignature({
 				personalMessage: message,
 				signature,
@@ -186,15 +209,12 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 			}
 		}
 
-		steps = [];
-		if (!addressAliases.enabled) steps.push({ step: 'enable', signer });
-		if (newSigners.length > 0) {
-			steps.push({ step: 'add', aliases: newSigners.map(({ alias }) => alias), signer });
-		}
-		if (toRemove.length > 0) {
-			steps.push({ step: 'remove', aliases: toRemove, signer: remover.signer });
-		}
-		return steps;
+		steps = planned;
+		return {
+			steps,
+			alreadyAdded: newSigners.filter((s) => !toAdd.includes(s)).map(({ alias }) => alias),
+			alreadyRemoved: toRemove.filter((a) => !removing.includes(a)),
+		};
 	}
 
 	function stepOf<T extends AddressAliasStepName>(step: T) {
@@ -215,14 +235,20 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 		enable: () => {
 			stepOf('enable');
 			return transaction((tx) => {
-				tx.add(addressAlias.enable({ arguments: [ADDRESS_ALIAS_STATE_ID] }));
+				tx.moveCall({
+					target: '0x2::address_alias::enable',
+					arguments: [tx.object(SUI_ADDRESS_ALIAS_STATE_OBJECT_ID)],
+				});
 			});
 		},
 		add: () => {
 			const { aliases } = stepOf('add');
 			return transaction((tx) => {
 				for (const alias of aliases) {
-					tx.add(addressAlias.add({ arguments: [objectId!, alias] }));
+					tx.moveCall({
+						target: '0x2::address_alias::add',
+						arguments: [tx.object(objectId!), tx.pure.address(alias)],
+					});
 				}
 			});
 		},
@@ -230,14 +256,17 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 			const { aliases } = stepOf('remove');
 			return transaction((tx) => {
 				for (const alias of aliases) {
-					tx.add(addressAlias.remove({ arguments: [objectId!, alias] }));
+					tx.moveCall({
+						target: '0x2::address_alias::remove',
+						arguments: [tx.object(objectId!), tx.pure.address(alias)],
+					});
 				}
 			});
 		},
 	};
 
 	async function* run({ signal }: { signal?: AbortSignal } = {}) {
-		for (const { step, signer: stepSigner } of steps ?? (await prepare({ signal }))) {
+		for (const { step, signer: stepSigner } of steps ?? (await prepare({ signal })).steps) {
 			// `build()` takes no signal, so check it before building and signing.
 			signal?.throwIfAborted();
 			// These transactions only make the alias calls built here, so allow restricted calls.

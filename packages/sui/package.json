@@ -136,7 +136,6 @@
 		"codegen": "pnpm codegen:graphql && pnpm codegen:grpc && pnpm lint:fix",
 		"codegen:graphql": "graphql-codegen --config graphql-codegen.ts",
 		"codegen:version": "node genversion.mjs",
-		"codegen:aliases": "turbo build --filter=@mysten/codegen && tsx ../codegen/src/bin/cli.ts generate && prettier -w src/aliases/contracts",
 		"codegen:grpc": "rm -rf src/grpc/proto && mkdir src/grpc/proto && pnpm codegen:grpc-protoc && pnpm codegen:grpc-header && pnpm codegen:grpc-extensions && pnpm codegen:grpc-types",
 		"codegen:grpc-types": "tsx scripts/generate-grpc-types.ts",
 		"codegen:grpc-protoc": "protoc --ts_out ./src/grpc/proto --ts_opt force_server_none --ts_opt optimize_code_size --ts_opt ts_nocheck -I ../../../sui-apis/proto -I ../../../sui/crates/sui-fork/proto ../../../sui-apis/proto/sui/rpc/v2/*.proto ../../../sui-apis/proto/google/*/*.proto ../../../sui/crates/sui-fork/proto/sui/forking/v1alpha/*.proto",

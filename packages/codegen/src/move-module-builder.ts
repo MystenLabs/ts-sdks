@@ -34,16 +34,15 @@ import {
 	withComment,
 } from './utils.js';
 import type { Datatype, Fields, ModuleSummary, Type, TypeParameter } from './types/summary.js';
-import { sdkModuleResolver } from './config.js';
 import type { FunctionsOption, ImportExtension, TypesOption } from './config.js';
 import { isAbsolute, join } from 'node:path';
 import { isValidSuiObjectId } from '@mysten/sui/utils';
 
 const IMPORT_MAP = {
-	Transaction: { module: '~sui/transactions', isType: true },
-	TransactionArgument: { module: '~sui/transactions', isType: true },
-	BcsType: { module: '~sui/bcs', isType: true },
-	bcs: { module: '~sui/bcs', isType: false },
+	Transaction: { module: '@mysten/sui/transactions', isType: true },
+	TransactionArgument: { module: '@mysten/sui/transactions', isType: true },
+	BcsType: { module: '@mysten/sui/bcs', isType: true },
+	bcs: { module: '@mysten/sui/bcs', isType: false },
 	MoveStruct: { module: '~outputRoot/utils/index', isType: false },
 	MoveTuple: { module: '~outputRoot/utils/index', isType: false },
 	MoveEnum: { module: '~outputRoot/utils/index', isType: false },
@@ -52,7 +51,7 @@ const IMPORT_MAP = {
 	ConfigValue: { module: '~outputRoot/utils/index', isType: true },
 	ConfigObjectValue: { module: '~outputRoot/utils/index', isType: true },
 	ConfigResolverContext: { module: '~outputRoot/utils/index', isType: true },
-	TransactionObjectArgument: { module: '~sui/transactions', isType: true },
+	TransactionObjectArgument: { module: '@mysten/sui/transactions', isType: true },
 } as const;
 
 type ImportName = keyof typeof IMPORT_MAP;
@@ -69,7 +68,6 @@ export class MoveModuleBuilder extends FileBuilder {
 	#rootPackageId?: string;
 	#importNames: Partial<Record<ImportName, string>> = {};
 	#importExtension: ImportExtension;
-	#sdkModule: (subpath: string) => string;
 	#includePhantomTypeParameters: boolean;
 	#configArguments: ParsedConfigArgument[] = [];
 	#packageConfigKey?: string;
@@ -93,7 +91,6 @@ export class MoveModuleBuilder extends FileBuilder {
 		registry,
 		importExtension = '.js',
 		includePhantomTypeParameters = false,
-		sdkModule = sdkModuleResolver({ importExtension }),
 	}: {
 		summary: ModuleSummary;
 		registry: ModuleRegistry;
@@ -102,8 +99,6 @@ export class MoveModuleBuilder extends FileBuilder {
 		rootPackageId?: string;
 		importExtension?: ImportExtension;
 		includePhantomTypeParameters?: boolean;
-		/** Import specifier for a `@mysten/sui` subpath (see `sdkModuleResolver`). */
-		sdkModule?: (subpath: string) => string;
 	}) {
 		super();
 		this.summary = summary;
@@ -114,7 +109,6 @@ export class MoveModuleBuilder extends FileBuilder {
 		this.#rootPackageId = rootPackageId;
 		this.#importExtension = importExtension;
 		this.#includePhantomTypeParameters = includePhantomTypeParameters;
-		this.#sdkModule = sdkModule;
 	}
 
 	static async fromSummaryFile(
@@ -125,7 +119,6 @@ export class MoveModuleBuilder extends FileBuilder {
 		includePhantomTypeParameters?: boolean,
 		typeOrigins?: Record<string, string>,
 		rootPackageId?: string,
-		sdkModule?: (subpath: string) => string,
 	) {
 		const summary = JSON.parse(await readFile(file, 'utf-8'));
 		return new MoveModuleBuilder({
@@ -136,7 +129,6 @@ export class MoveModuleBuilder extends FileBuilder {
 			rootPackageId,
 			importExtension,
 			includePhantomTypeParameters,
-			sdkModule,
 		});
 	}
 
@@ -185,10 +177,11 @@ export class MoveModuleBuilder extends FileBuilder {
 		if (!this.#importNames[name]) {
 			const config = IMPORT_MAP[name];
 			const importSpec = config.isType ? `type ${name}` : name;
-			// Add extension for relative imports (utils); `~sui/` is the SDK.
-			const module = config.module.startsWith('~sui/')
-				? this.#sdkModule(config.module.slice('~sui/'.length))
-				: `${config.module}${this.#importExtension}`;
+			// Add extension for relative imports (utils)
+			const module =
+				config.module.startsWith('~root') || config.module.startsWith('~outputRoot')
+					? `${config.module}${this.#importExtension}`
+					: config.module;
 			this.#importNames[name] = this.addImport(module, importSpec);
 		}
 		return this.#importNames[name]!;

@@ -204,8 +204,6 @@ export default async function generate(
 			}
 		}
 
-		// Every package in the run writes the same utils file, so a pruned one covers them all.
-		const utilsHelpers = new Set<string>();
 		for (const pkg of normalizedPackages) {
 			const importExtension =
 				flags.importExtension === undefined
@@ -248,9 +246,6 @@ export default async function generate(
 				errorClass: config.errorClass,
 				packageIdentities,
 				configDir: config.configDir,
-				suiImportPath: config.suiImportPath,
-				pruneUtils: config.pruneUtils,
-				utilsHelpers,
 			});
 		}
 	});

@@ -18,44 +18,13 @@ import { getUtilsContent } from '../src/generate-utils.js';
 describe('generated utils/index.ts typechecks', () => {
 	// `ts.createProgram` plus `getPreEmitDiagnostics` over the @mysten/sui type tree
 	// runs ~700ms locally but pushes past vitest's 5s default on CI. Give it room.
-	// Each pruned variant must also compile with no unused imports, which checks that every helper
-	// declares the SDK imports and other helpers it uses.
-	// A custom error class, imported only when a kept helper throws.
-	const errorClass = { name: 'CustomError', source: './__generated_utils_error.js' };
-	const variants: [string, string | undefined, typeof errorClass?][] = [
-		['all', undefined],
-		['all_custom_error', undefined, errorClass],
-		['RawTransactionArgument_custom_error', 'RawTransactionArgument', errorClass],
-		...[
-			'RawTransactionArgument',
-			'GetOptions',
-			'GetManyOptions',
-			'getPureBcsSchema',
-			'normalizeMoveArguments',
-			'ConfigResolverContext',
-			'ConfigObjectValue',
-			'ConfigValue',
-			'MoveStruct',
-			'MoveEnum',
-			'MoveTuple',
-		].map((helper): [string, string] => [helper, helper]),
-	];
-
-	it('passes strict + noUncheckedIndexedAccess', { timeout: 60_000 }, async () => {
-		const tempPaths = variants.map(([name]) =>
-			join(__dirname, `__generated_utils_typecheck_${name}.ts`),
-		);
-		const errorPath = join(__dirname, '__generated_utils_error.ts');
-		await writeFile(errorPath, 'export class CustomError extends Error {}\n');
-		await Promise.all(
-			variants.map(([, helper, error], i) =>
-				writeFile(tempPaths[i], getUtilsContent(error, helper ? { helpers: [helper] } : {})),
-			),
-		);
+	it('passes strict + noUncheckedIndexedAccess', { timeout: 30_000 }, async () => {
+		const tempPath = join(__dirname, '__generated_utils_typecheck.ts');
+		await writeFile(tempPath, getUtilsContent());
 
 		try {
 			const program = ts.createProgram({
-				rootNames: tempPaths,
+				rootNames: [tempPath],
 				options: {
 					target: ts.ScriptTarget.ES2020,
 					module: ts.ModuleKind.NodeNext,
@@ -79,13 +48,13 @@ describe('generated utils/index.ts typechecks', () => {
 
 			const diagnostics = ts
 				.getPreEmitDiagnostics(program)
-				.filter((d) => d.file && tempPaths.includes(d.file.fileName));
+				.filter((d) => d.file?.fileName === tempPath);
 
 			const messages = diagnostics.map((d) => {
 				const text = ts.flattenDiagnosticMessageText(d.messageText, '\n');
 				if (d.file && d.start !== undefined) {
 					const { line, character } = d.file.getLineAndCharacterOfPosition(d.start);
-					return `[${d.file.fileName.split('/').pop()}:${line + 1}:${character + 1}] ${text}`;
+					return `[utils/index.ts:${line + 1}:${character + 1}] ${text}`;
 				}
 				return text;
 			});
@@ -94,7 +63,7 @@ describe('generated utils/index.ts typechecks', () => {
 				[],
 			);
 		} finally {
-			await Promise.all([...tempPaths, errorPath].map((path) => rm(path, { force: true })));
+			await rm(tempPath, { force: true });
 		}
 	});
 });
