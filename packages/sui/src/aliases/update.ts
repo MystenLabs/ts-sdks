@@ -25,9 +25,9 @@ export interface UpdateAddressAliasesOptions {
 	signer: Signer;
 	/**
 	 * Members to add to the account's alias set: a signer or public key adds its key's address, and
-	 * a string adds that address. The first signer here signs `remove`. An address is matched exactly
-	 * and not checked, so the other zkLogin address form of an existing alias is added again, taking a
-	 * second slot; pass the public key to match both forms.
+	 * a string adds that address. The first signer here signs `remove`. An address is matched exactly,
+	 * so the other zkLogin address form of an existing alias is added as a new alias; pass the public
+	 * key to match both forms.
 	 */
 	add?: (Signer | PublicKey | string)[];
 	/**
@@ -63,25 +63,19 @@ export interface AddressAliasPlan {
 export interface AddressAliasUpdate {
 	/**
 	 * Reads the account's alias set and plans what's left to do against it. It doesn't ask any
-	 * signer to sign. The step methods build their transactions from the latest call's plan, and
-	 * throw if there is none or if `run()` has started or submitted a transaction since that call
-	 * started.
+	 * signer to sign. The step methods build from the latest plan, and throw once `run()` starts or
+	 * submits a transaction or another `prepare()` starts, until `prepare()` is called again.
 	 */
 	prepare(options?: { signal?: AbortSignal }): Promise<AddressAliasPlan>;
-	/**
-	 * The `enable` transaction, signed by the current signer. Unlike `run()`, nothing checks that
-	 * the signature was made with the step's `publicKey`.
-	 */
+	/** The `enable` transaction, signed by the current signer. */
 	enable(): Transaction;
-	/**
-	 * The `add` transaction, signed by the current signer. Unlike `run()`, nothing checks that the
-	 * signature was made with the step's `publicKey`.
-	 */
+	/** The `add` transaction, signed by the current signer. */
 	add(): Transaction;
 	/**
 	 * The `remove` transaction, signed by its step's `signer`. Unlike `run()`, nothing checks that
-	 * the signature was made with the step's `publicKey`: check it before submitting, or a signer
-	 * that signs with a different key could remove that key.
+	 * the signature was made with the step's `publicKey`: check it before submitting, with
+	 * `publicKey.verifyTransaction(bytes, signature)`, or a signer that signs with a different key
+	 * could remove that key.
 	 */
 	remove(): Transaction;
 	/**
@@ -204,21 +198,15 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 	const remover = firstSigner
 		? { signer: firstSigner.signer!, publicKey: firstSigner.publicKey! }
 		: current;
-	const roles: Record<AddressAliasStepName, string> = {
-		enable: 'current signer',
-		add: 'current signer',
-		remove: firstSigner ? 'first signer in `add`' : 'current signer',
-	};
 
-	// run() bumps this when it starts and before each submit, making plans read before then stale.
+	// Bumped when prepare() or run() starts and around each submit, making plans read before
+	// then stale.
 	let generation = 0;
 	// The latest prepare()'s plan, for the step methods.
 	let latest: { generation: number; steps: AddressAliasStep[]; objectId: string } | undefined;
 
 	async function prepare({ signal }: { signal?: AbortSignal } = {}): Promise<AddressAliasPlan> {
-		const started = generation;
-		// The previous plan is stale once a new one starts, even if this one throws.
-		latest = undefined;
+		const started = ++generation;
 		const { objectId, ...result } = await plan(signal);
 		if (generation === started) latest = { generation, steps: result.steps, objectId };
 		return result;
@@ -244,7 +232,7 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 		}
 
 		// Signers are only checked for the steps they sign, so a finished update can run again.
-		const currentSigns = planned.some((s) => roles[s.step] === 'current signer');
+		const currentSigns = planned.some((s) => s.signer === signer);
 		if (currentSigns && !aliases.some((a) => currentKey.verifyAddress(a))) {
 			throw new AddressAliasError(
 				addressAliases.enabled
@@ -308,29 +296,35 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 			signal?.throwIfAborted();
 			const { signature } = await stepSigner.signTransaction(bytes);
 			// The checks used the reported key, so it must be the key that signed.
-			checkSignedWith(signature, publicKey, roles[step]);
-			// Executing makes every plan read so far stale, so the step methods need a new prepare().
+			const role = step === 'remove' && firstSigner ? 'first signer in `add`' : 'current signer';
+			checkSignedWith(signature, publicKey, role);
+			// Plans read before this step lands are stale, including those read while it executes.
 			generation++;
-			const result = await client.core.executeTransaction({
-				transaction: bytes,
-				signatures: [signature],
-				include: { effects: true },
-				signal,
-			});
-			if (result.FailedTransaction) {
-				throw new AddressAliasError(
-					`The ${step} transaction ${result.FailedTransaction.digest} failed: ${result.FailedTransaction.status.error?.message}`,
-				);
-			}
-			const { digest } = result.Transaction;
-			// The next step's build needs this one's changes.
+			let digest: string;
 			try {
-				await client.core.waitForTransaction({ result, signal });
-			} catch (cause) {
-				throw new AddressAliasError(
-					`The ${step} transaction ${digest} succeeded, but waiting for it failed`,
-					{ cause },
-				);
+				const result = await client.core.executeTransaction({
+					transaction: bytes,
+					signatures: [signature],
+					include: { effects: true },
+					signal,
+				});
+				if (result.FailedTransaction) {
+					throw new AddressAliasError(
+						`The ${step} transaction ${result.FailedTransaction.digest} failed: ${result.FailedTransaction.status.error?.message}`,
+					);
+				}
+				digest = result.Transaction.digest;
+				// The next step's build needs this one's changes.
+				try {
+					await client.core.waitForTransaction({ result, signal });
+				} catch (cause) {
+					throw new AddressAliasError(
+						`The ${step} transaction ${digest} succeeded, but waiting for it failed`,
+						{ cause },
+					);
+				}
+			} finally {
+				generation++;
 			}
 			yield { step, digest };
 		}

@@ -258,6 +258,66 @@ describe('updateAddressAliases', () => {
 		expect(() => update.remove()).toThrow(/Call prepare\(\)/);
 	});
 
+	it('keeps a plan from prepare() after a run has finished', async () => {
+		const { client, set } = liveClient();
+		const update = updateAddressAliases({ client, signer: ed, add: [a] });
+		expect(await steps(update.run())).toEqual(['add']);
+		// a is removed elsewhere.
+		set.splice(set.indexOf(a.toSuiAddress()), 1);
+		expect((await update.prepare()).steps).toMatchObject([{ step: 'add' }]);
+		expect(calls(update.add())).toEqual(['address_alias::add']);
+	});
+
+	it('keeps the plan of the prepare() that started last', async () => {
+		const set = [account];
+		const { client } = mockClient(set);
+		const update = updateAddressAliases({ client, signer: ed, add: [a] });
+		let release!: () => void;
+		const released = new Promise<void>((resolve) => (release = resolve));
+		// The first read sees the set before a lands, and resolves last.
+		vi.spyOn(client.core, 'getAddressAliases').mockImplementationOnce(async () => {
+			await released;
+			return {
+				addressAliases: {
+					address: account,
+					enabled: true,
+					aliases: [account],
+					objectId: OBJECT_ID,
+				},
+			} as never;
+		});
+		const first = update.prepare();
+		// a lands elsewhere, and a second prepare() sees it before the first one resolves.
+		set.push(a.toSuiAddress());
+		expect((await update.prepare()).steps).toEqual([]);
+		release();
+		expect((await first).steps).toMatchObject([{ step: 'add' }]);
+		expect(() => update.add()).toThrow(/no add step/);
+	});
+
+	it('does not keep a plan from a prepare() during the wait for a run’s last step', async () => {
+		const { client } = liveClient();
+		const update = updateAddressAliases({ client, signer: ed, add: [a] });
+		let waiting!: () => void;
+		const isWaiting = new Promise<void>((resolve) => (waiting = resolve));
+		let release!: () => void;
+		const released = new Promise<void>((resolve) => (release = resolve));
+		(client.core as { waitForTransaction: unknown }).waitForTransaction = async () => {
+			waiting();
+			await released;
+		};
+		const next = update.run().next();
+		await isWaiting;
+		// Read before the add is indexed, so it plans the add again.
+		vi.spyOn(client.core, 'getAddressAliases').mockResolvedValueOnce({
+			addressAliases: { address: account, enabled: true, aliases: [account], objectId: OBJECT_ID },
+		} as never);
+		expect((await update.prepare()).steps).toMatchObject([{ step: 'add' }]);
+		release();
+		expect((await next).value).toMatchObject({ step: 'add' });
+		expect(() => update.add()).toThrow(/Call prepare\(\)/);
+	});
+
 	it('adds by address and by public key', async () => {
 		const x = Ed25519Keypair.generate().toSuiAddress();
 		const { client } = mockClient([account]);
