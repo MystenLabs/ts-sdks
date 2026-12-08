@@ -1,6 +1,6 @@
 {
 	"name": "@mysten/hashi",
-	"version": "0.7.4",
+	"version": "0.7.5",
 	"private": false,
 	"description": "TypeScript SDK for the Hashi Sui Move smart contracts",
 	"license": "Apache-2.0",
