@@ -32,7 +32,7 @@ export interface UpdateAddressAliasesOptions {
 	add?: (Signer | PublicKey | string)[];
 	/**
 	 * Addresses to take out of the account's alias set. One that isn't an alias (a mistyped address,
-	 * or the wrong address form) is skipped without an error, so check `client.getAddressAliases()`
+	 * or the wrong address form) is skipped without an error, so check `client.core.getAddressAliases()`
 	 * if you need to know.
 	 */
 	remove?: string[];
