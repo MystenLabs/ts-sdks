@@ -220,5 +220,6 @@ the key it signs with. In a dApp, use `run()` when you can.
 or for a step the plan doesn't have), a signature made with a different key than its signer
 reported, a failed transaction, and a wait that fails after a step executed. Other errors pass
 through as they are: from the signer or the transport (such as a wallet refusing to sign or
-validators rejecting a signature), from building a transaction (such as having no gas), and from an
-aborted `signal`.
+validators rejecting a signature), from building a transaction (such as having no gas), and from a
+`signal` aborted before a step executes. An abort while waiting for an executed step is an
+`AddressAliasError` with the abort as `cause`.
