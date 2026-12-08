@@ -102,7 +102,7 @@ describe('updateAddressAliases', () => {
 			expect(await collect(updateAddressAliases(options).run())).toEqual([]);
 			expect(log).toEqual([]);
 
-			const signer = new AccountSigner(hybrid, { address: account });
+			const signer = hybrid.forAddress(account);
 			const pay = new Transaction();
 			pay.transferObjects([pay.splitCoins(pay.gas, [1])], DEFAULT_RECIPIENT);
 			const paid = await signer.signAndExecuteTransaction({ transaction: pay, client });

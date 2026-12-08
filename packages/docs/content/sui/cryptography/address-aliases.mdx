@@ -18,7 +18,6 @@ Ed25519 + ML-DSA-65 key without changing its address.
 
 ```typescript
 import { updateAddressAliases } from '@mysten/sui/aliases';
-import { AccountSigner } from '@mysten/sui/cryptography';
 import type { Signer } from '@mysten/sui/cryptography';
 import type { SuiGrpcClient } from '@mysten/sui/grpc';
 import type { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519';
@@ -44,12 +43,13 @@ for await (const { step, digest } of update.run()) {
 }
 
 // From now on, sign for the account with the new key, including for later updates.
-const signer = new AccountSigner(hybridSigner, { address: account });
+const signer = hybridSigner.forAddress(account);
 ```
 
-`signer` signs for the account: its own key, or a current alias wrapped in `AccountSigner`. `add`
-takes signers, whose addresses are added; `remove` takes addresses. What's already done is skipped:
-a signer in `add` whose address is already an alias, and an address in `remove` that isn't one.
+`signer` signs for the account: its own key, or a current alias's signer from `forAddress(account)`.
+`add` takes signers, whose addresses are added; `remove` takes addresses. What's already done is
+skipped: a signer in `add` whose address is already an alias, and an address in `remove` that isn't
+one.
 
 An address in `remove` that isn't an alias is skipped, not an error, so a mistyped address or the
 wrong address form leaves the key you meant to retire in place. Call `prepare()` first and check
@@ -75,7 +75,8 @@ signer is identified by the key it signs with, not by `toSuiAddress()`.
 
 ## Sign with a wallet
 
-Pass dApp Kit's `CurrentAccountSigner` as `signer` and call `run()`. It asks the wallet to sign each
+Pass dApp Kit's `CurrentAccountSigner` as `signer`, as it is rather than through `forAddress`, since
+the wallet already reports the account. Then call `run()`. It asks the wallet to sign each
 transaction, executes it through `client`, and checks that each signature was made with the key the
 signer reported.
 

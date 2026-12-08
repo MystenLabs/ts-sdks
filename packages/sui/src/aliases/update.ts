@@ -20,7 +20,7 @@ export interface UpdateAddressAliasesOptions {
 	client: ClientWithCoreApi;
 	/**
 	 * Signs for the account now. Its `toSuiAddress()` is the account: pass the account's own key,
-	 * or a current alias wrapped in `AccountSigner`.
+	 * or a current alias's signer from `forAddress(account)`.
 	 */
 	signer: Signer;
 	/** Signers whose addresses become aliases of the account. */

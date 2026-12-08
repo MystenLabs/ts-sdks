@@ -75,4 +75,41 @@ describe('AccountSigner', () => {
 		await signer.signWithIntent(message, 'PersonalMessage');
 		expect(spy).toHaveBeenCalledWith(message, 'PersonalMessage');
 	});
+
+	describe('Signer.forAddress', () => {
+		it('returns an AccountSigner for the address, using this signer', async () => {
+			const key = MLDSA65Keypair.generate();
+			const signer = key.forAddress(account);
+			expect(signer).toBeInstanceOf(AccountSigner);
+			expect(signer.toSuiAddress()).toBe(account);
+			expect(signer.getPublicKey().equals(key.getPublicKey())).toBe(true);
+
+			const spy = vi.spyOn(key, 'signTransaction');
+			const { signature } = await signer.signTransaction(message);
+			expect(spy).toHaveBeenCalledWith(message);
+			expect(
+				await isValidTransactionSignature(message, signature, {
+					offline: true,
+					address: key.toSuiAddress(),
+				}),
+			).toBe(true);
+		});
+
+		it("doesn't nest wrappers", async () => {
+			const key = Ed25519Keypair.generate();
+			const other = Ed25519Keypair.generate().toSuiAddress();
+			const signer = key.forAddress(account).forAddress(other);
+			expect(signer.toSuiAddress()).toBe(other);
+			// The wrapper delegates to `key` directly, not to another AccountSigner.
+			const spy = vi.spyOn(AccountSigner.prototype, 'signPersonalMessage');
+			await signer.signPersonalMessage(message);
+			expect(spy).toHaveBeenCalledTimes(1);
+		});
+
+		it('rejects an invalid address', () => {
+			expect(() => Ed25519Keypair.generate().forAddress('not-an-address')).toThrow(
+				'Invalid account address',
+			);
+		});
+	});
 });

@@ -80,7 +80,7 @@ package:
   `MultiSigSigner` you can use anywhere a keypair works. The underlying keys can be keypairs, KMS
   signers, passkeys, or zkLogin identifiers.
 - **[`AccountSigner`](/sui/cryptography#address-aliases)**: signs for an account with the key of one
-  of its address aliases, so the account is the sender.
+  of its address aliases, so the account is the sender. Get one with `signer.forAddress(account)`.
 
 ## Shared interface
 
