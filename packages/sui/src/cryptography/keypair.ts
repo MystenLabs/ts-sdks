@@ -95,6 +95,11 @@ export abstract class Signer {
 		});
 	}
 
+	/**
+	 * The address this signer signs for, used as the sender of transactions it executes. Defaults to
+	 * the address derived from `getPublicKey()`; signers for an account that signs through an address
+	 * alias return the account's address instead.
+	 */
 	toSuiAddress(): string {
 		return this.getPublicKey().toSuiAddress();
 	}

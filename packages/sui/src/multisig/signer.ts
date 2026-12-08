@@ -15,28 +15,27 @@ export class MultiSigSigner extends Signer {
 		this.#pubkey = pubkey;
 		this.#signers = signers;
 
-		const uniqueKeys = new Set();
+		const members = pubkey.getPublicKeys();
+		const used = new Set<number>();
 		let combinedWeight = 0;
 
-		const weights = pubkey.getPublicKeys().map(({ weight, publicKey }) => ({
-			weight,
-			address: publicKey.toSuiAddress(),
-		}));
-
 		for (const signer of signers) {
-			const address = signer.toSuiAddress();
-			if (uniqueKeys.has(address)) {
+			// Match by key, not address: a signer's `toSuiAddress()` can be an account it signs for as
+			// an alias, and a legacy zkLogin key derives a different address than it does as a member.
+			const key = signer.getPublicKey();
+			const index = members.findIndex(
+				({ publicKey }) => publicKey.flag() === key.flag() && publicKey.equals(key),
+			);
+
+			if (index === -1) {
+				throw new Error(`Signer ${key.toSuiAddress()} is not part of the MultiSig public key`);
+			}
+			if (used.has(index)) {
 				throw new Error(`Can't create MultiSigSigner with duplicate signers`);
 			}
-			uniqueKeys.add(address);
+			used.add(index);
 
-			const weight = weights.find((w) => w.address === address)?.weight;
-
-			if (!weight) {
-				throw new Error(`Signer ${address} is not part of the MultiSig public key`);
-			}
-
-			combinedWeight += weight;
+			combinedWeight += members[index].weight;
 		}
 
 		if (combinedWeight < pubkey.getThreshold()) {
