@@ -3,7 +3,7 @@
 
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { updateAddressAliases } from '../../src/aliases/index.js';
+import { AddressAliasError, updateAddressAliases } from '../../src/aliases/index.js';
 import { AccountSigner, Signer } from '../../src/cryptography/index.js';
 import { Ed25519Keypair } from '../../src/keypairs/ed25519/index.js';
 import { MLDSA65Keypair } from '../../src/keypairs/mldsa65/index.js';
@@ -185,17 +185,32 @@ describe('updateAddressAliases', () => {
 		);
 		expect(await aliasesOf(account)).toEqual([account]);
 
-		// A signature over the reported key that doesn't verify fails `remove` on chain instead.
+		// A signature over the reported key that doesn't verify passes the key check, and validators
+		// reject it when `remove` is submitted. The transport's error passes through as it is.
 		class Invalid extends Signer {
 			getPublicKey = () => reported.getPublicKey();
 			getKeyScheme = () => reported.getKeyScheme();
 			sign = (bytes: Uint8Array) => actual.sign(bytes);
 		}
-		await expect(
-			collect(
-				updateAddressAliases({ client, signer: ed, add: [new Invalid()], remove: [account] }).run(),
-			),
-		).rejects.toThrow();
+		const ran: string[] = [];
+		const error = await (async () => {
+			try {
+				for await (const { step } of updateAddressAliases({
+					client,
+					signer: ed,
+					add: [new Invalid()],
+					remove: [account],
+				}).run()) {
+					ran.push(step);
+				}
+			} catch (e) {
+				return e;
+			}
+			return undefined;
+		})();
+		expect(ran).toEqual(['add']);
+		expect(error).not.toBeInstanceOf(AddressAliasError);
+		expect(String(error)).toMatch(/Invalid user signature/);
 		expect(await aliasesOf(account)).toEqual([account, reported.toSuiAddress()].sort());
 	});
 

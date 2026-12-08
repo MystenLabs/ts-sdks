@@ -34,7 +34,7 @@ const update = updateAddressAliases({
 
 const plan = await update.prepare(); // reads the alias set; nothing is signed
 if (plan.alreadyRemoved.length > 0) {
-	throw new Error(`Not aliases, so not removed: ${plan.alreadyRemoved.join(', ')}`);
+	throw new Error(`Not aliases (or already removed): ${plan.alreadyRemoved.join(', ')}`);
 }
 console.log('Already aliases:', plan.alreadyAdded);
 
@@ -48,18 +48,16 @@ const signer = hybridSigner.forAddress(account);
 
 `signer` signs for the account: its own key, or a current alias's signer from `forAddress(account)`.
 `add` takes signers, public keys and addresses; a signer or public key adds its key's address.
-`remove` takes addresses. What's already done is skipped: an entry in `add` that's already an alias,
-and an address in `remove` that isn't one.
-
-An address in `remove` that isn't an alias is skipped, not an error, so a mistyped address or the
-wrong address form leaves the key you meant to retire in place. Call `prepare()` first and check
-`alreadyRemoved` (and `alreadyAdded`) before `run()`. An address an earlier run already removed is
-listed there too, so after the removal lands, a rerun guarded this way stops at that check.
+`remove` takes addresses. What's already done is skipped: an entry in `add` that's already an alias
+is listed in `alreadyAdded`, and an address in `remove` that isn't one in `alreadyRemoved`. A
+skipped removal isn't an error, so a mistyped address or the wrong address form would leave the key
+you meant to retire in place. Check `alreadyRemoved` from `prepare()` before `run()`, as above.
 
 `prepare()` only reads the alias set and returns the plan; it never asks anyone to sign. `run()`
 plans again from the alias set each time, then signs, executes and waits for each step. After a
 failure, call `run()` again, on the same update or a new one with the same options, and it finishes
-what's left. After a success, `run()` on its own does nothing.
+what's left. After a success, `run()` has nothing left to do; the guarded examples instead stop at
+their check, because the removed address is now listed in `alreadyRemoved`.
 
 ## Signing order
 
@@ -78,9 +76,9 @@ signer is identified by the key it signs with, not by `toSuiAddress()`.
 The new key proves itself by signing `remove`. Before submitting each transaction, `run()` checks
 that the signature was made with the key its signer reported, so a signer that signs with a
 different key is caught before `remove` is submitted. A signature that doesn't verify, or a scheme
-validators don't accept, makes `remove` fail on chain instead. Either way `add` has landed but
-`remove` hasn't, and the current key is still an alias, so nothing is locked out: the account has an
-extra alias, which `signer` can remove.
+validators don't accept, is rejected by validators when `remove` is submitted. Either way `add` has
+landed but `remove` hasn't, and the current key is still an alias, so nothing is locked out: the
+account has an extra alias, which `signer` can remove.
 
 Because the new key doesn't sign anything until `remove`, `add` also accepts a public key or an
 address, for a member whose key isn't available here.
@@ -136,7 +134,7 @@ const update = updateAddressAliases({
 
 const plan = await update.prepare();
 if (plan.alreadyRemoved.length > 0) {
-	throw new Error(`Not aliases, so not removed: ${plan.alreadyRemoved.join(', ')}`);
+	throw new Error(`Not aliases (or already removed): ${plan.alreadyRemoved.join(', ')}`);
 }
 console.log('Already aliases:', plan.alreadyAdded);
 
@@ -153,13 +151,21 @@ identify a key by its own address, for example `signer.getPublicKey().toSuiAddre
 
 ### Submit the steps yourself
 
-A wallet building its own flow, or a dApp that must execute through
-`dAppKit.signAndExecuteTransaction`, can call `prepare()` and submit each step through its own path.
-`enable()`, `add()` and `remove()` build each step's transaction from the latest `prepare()`. They
-call [restricted](/sui/transactions/reference#restricted-move-calls) Move functions, so build or
-serialize them with `restrictedMoveCalls: []`.
+Wallets should call `prepare()` and submit the steps through their own signing and execution path,
+rather than `run()`. `enable()`, `add()` and `remove()` build each step's transaction from the
+latest `prepare()`. They call [restricted](/sui/transactions/reference#restricted-move-calls) Move
+functions, so build or serialize them with `restrictedMoveCalls: []`. A dApp that must execute
+through `dAppKit.signAndExecuteTransaction` can do the same:
 
 ```typescript
+import { updateAddressAliases } from '@mysten/sui/aliases';
+import type { Signer } from '@mysten/sui/cryptography';
+import type { SuiGrpcClient } from '@mysten/sui/grpc';
+import { CurrentAccountSigner } from '@mysten/dapp-kit-core';
+import type { DAppKit } from '@mysten/dapp-kit-core';
+
+declare const dAppKit: DAppKit, client: SuiGrpcClient, hybridSigner: Signer;
+
 const wallet = new CurrentAccountSigner(dAppKit);
 const update = updateAddressAliases({
 	client,
@@ -168,21 +174,22 @@ const update = updateAddressAliases({
 	remove: [wallet.getPublicKey().toSuiAddress()],
 });
 
-// hybridSigner signs the removal.
 async function execute(signer: Signer, bytes: Uint8Array) {
 	const { signature } = await signer.signTransaction(bytes);
 	return client.core.executeTransaction({ transaction: bytes, signatures: [signature] });
 }
 
 const { steps, alreadyRemoved } = await update.prepare();
-if (alreadyRemoved.length > 0) throw new Error(`Not aliases: ${alreadyRemoved.join(', ')}`);
+if (alreadyRemoved.length > 0) {
+	throw new Error(`Not aliases (or already removed): ${alreadyRemoved.join(', ')}`);
+}
 for (const { step, signer } of steps) {
 	const transaction = update[step]();
 	const options = { client, restrictedMoveCalls: [] };
 	const result =
 		signer === wallet
 			? await dAppKit.signAndExecuteTransaction({ transaction: await transaction.toJSON(options) })
-			: await execute(signer, await transaction.build(options));
+			: await execute(signer, await transaction.build(options)); // hybridSigner, for `remove`
 	if (result.FailedTransaction) {
 		throw new Error(`${step} failed: ${result.FailedTransaction.status.error?.message}`);
 	}
@@ -191,8 +198,9 @@ for (const { step, signer } of steps) {
 }
 ```
 
-Here the SDK can't see which key the wallet signed with, so it can't check it: a wallet that reports
-one key and signs with another could remove the key it signs with. Use `run()` when you can.
+This path skips `run()`'s check that each signature was made with the key its signer reported, for
+every signer, not just the wallet. A signer that reports one key and signs with another could remove
+the key it signs with. In a dApp, use `run()` when you can.
 
 ## Limits
 
@@ -203,5 +211,8 @@ one key and signs with another could remove the key it signs with. Use `run()` w
 - An account has at most 8 aliases. The limit counts the current aliases plus the new ones being
   added, before any removals.
 
-Invalid input, a current signer that isn't an alias, a signer whose signature doesn't match its
-reported key, and failed transactions throw `AddressAliasError`.
+`AddressAliasError` covers invalid input, a signer whose public key can't be read, planning errors
+(a current signer that isn't an alias, the alias limit, a step method called without a plan), a
+signature made with a different key than its signer reported, a failed transaction, and a wait that
+fails after a step executed. Errors from the signer or the transport, such as a wallet refusing to
+sign or validators rejecting a signature, pass through as they are.

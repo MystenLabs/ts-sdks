@@ -14,7 +14,6 @@ import { toZkLoginPublicIdentifier } from '../../../src/zklogin/index.js';
 const OBJECT_ID = '0x' + 'ab'.repeat(32);
 
 function mockClient(aliases: string[] | null) {
-	const verifySignature = vi.fn(async () => ({ valid: true }));
 	const executeTransaction = vi.fn(async () => ({ Transaction: { digest: 'digest' } }));
 	const client = {
 		core: {
@@ -28,10 +27,9 @@ function mockClient(aliases: string[] | null) {
 					objectId: OBJECT_ID,
 				},
 			}),
-			verifySignature,
 		},
 	} as unknown as ClientWithCoreApi;
-	return { client, verifySignature, executeTransaction };
+	return { client, executeTransaction };
 }
 
 function calls(tx: { getData(): { commands: unknown[] } }) {
@@ -78,9 +76,6 @@ class Mismatched extends Signer {
 	override signTransaction(bytes: Uint8Array) {
 		return this.signing.signTransaction(bytes);
 	}
-	override signPersonalMessage(bytes: Uint8Array) {
-		return this.signing.signPersonalMessage(bytes);
-	}
 	getKeyScheme(): SignatureScheme {
 		return this.signing.getKeyScheme();
 	}
@@ -99,7 +94,7 @@ describe('updateAddressAliases', () => {
 	const a = Ed25519Keypair.generate();
 	const b = Ed25519Keypair.generate();
 
-	it('enables, adds and removes, with the first new signer removing', async () => {
+	it('plans add and remove, enabling only a new alias set, with the first signer removing', async () => {
 		const other = Ed25519Keypair.generate().toSuiAddress();
 		const { client } = mockClient([account, other]);
 		const update = updateAddressAliases({ client, signer: ed, add: [a, b], remove: [other] });
@@ -124,7 +119,7 @@ describe('updateAddressAliases', () => {
 	});
 
 	it('never asks a signer to sign in prepare()', async () => {
-		const { client, verifySignature } = mockClient([account]);
+		const { client } = mockClient([account]);
 		const spies = [ed, a, b].flatMap((k) => [
 			vi.spyOn(k, 'signTransaction'),
 			vi.spyOn(k, 'signPersonalMessage'),
@@ -132,7 +127,6 @@ describe('updateAddressAliases', () => {
 		]);
 		await updateAddressAliases({ client, signer: ed, add: [a, b], remove: [account] }).prepare();
 		for (const spy of spies) expect(spy).not.toHaveBeenCalled();
-		expect(verifySignature).not.toHaveBeenCalled();
 	});
 
 	it('skips and reports what is already added or already removed', async () => {
@@ -153,8 +147,7 @@ describe('updateAddressAliases', () => {
 
 	it('does nothing when a migration that removed the current signer’s key runs again', async () => {
 		// After enable, add a, remove account: the current signer's own key is no longer an alias.
-		const signMessage = vi.spyOn(a, 'signPersonalMessage');
-		const { client, verifySignature, executeTransaction } = mockClient([a.toSuiAddress()]);
+		const { client, executeTransaction } = mockClient([a.toSuiAddress()]);
 		const update = updateAddressAliases({ client, signer: ed, add: [a], remove: [account] });
 		expect(await update.prepare()).toMatchObject({
 			steps: [],
@@ -162,8 +155,6 @@ describe('updateAddressAliases', () => {
 			alreadyRemoved: [account],
 		});
 		expect(await update.run().next()).toEqual({ done: true, value: undefined });
-		expect(signMessage).not.toHaveBeenCalled();
-		expect(verifySignature).not.toHaveBeenCalled();
 		expect(executeTransaction).not.toHaveBeenCalled();
 	});
 
@@ -180,7 +171,7 @@ describe('updateAddressAliases', () => {
 		expect(executeTransaction).toHaveBeenCalledTimes(1);
 	});
 
-	it('plans again from the chain on every run()', async () => {
+	it('plans again from the chain on every run(), and clears the plan', async () => {
 		const { client } = mockClient([account]);
 		const read = vi.spyOn(client.core, 'getAddressAliases');
 		vi.spyOn(Transaction.prototype, 'build').mockResolvedValue(new Uint8Array([1, 2, 3]));
@@ -188,8 +179,27 @@ describe('updateAddressAliases', () => {
 		await update.prepare();
 		expect(await steps(update.run())).toEqual(['add']);
 		expect(read).toHaveBeenCalledTimes(2);
-		// Step methods build from the latest plan.
+		// The plan run() executed is stale, so the step methods need a new prepare().
+		expect(() => update.add()).toThrow(/Call prepare\(\)/);
+	});
+
+	it('builds the step methods from the latest prepare()', async () => {
+		const set = [account];
+		const { client } = mockClient(set);
+		const update = updateAddressAliases({ client, signer: ed, add: [a, b] });
+		await update.prepare();
+		expect(calls(update.add())).toEqual(['address_alias::add', 'address_alias::add']);
+		// a lands elsewhere; the next plan adds only b.
+		set.push(a.toSuiAddress());
+		expect((await update.prepare()).steps).toMatchObject([
+			{ step: 'add', aliases: [b.toSuiAddress()] },
+		]);
 		expect(calls(update.add())).toEqual(['address_alias::add']);
+
+		// A prepare() that throws leaves no plan behind.
+		vi.spyOn(client.core, 'getAddressAliases').mockRejectedValueOnce(new Error('network down'));
+		await expect(update.prepare()).rejects.toThrow('network down');
+		expect(() => update.add()).toThrow(/Call prepare\(\)/);
 	});
 
 	it('adds by address and by public key', async () => {

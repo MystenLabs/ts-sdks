@@ -196,6 +196,8 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 	let objectId: string | undefined;
 
 	async function prepare({ signal }: { signal?: AbortSignal } = {}): Promise<AddressAliasPlan> {
+		// The previous plan is stale once a new one starts, even if this one throws.
+		steps = undefined;
 		// Read for the alias set's object ID and whether `enable` is needed. The other checks only
 		// turn would-be Move aborts and signature failures into clearer errors.
 		const { addressAliases } = await client.core.getAddressAliases({ address, signal });
@@ -266,7 +268,10 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 	}
 
 	async function* run({ signal }: { signal?: AbortSignal } = {}) {
-		for (const planStep of (await prepare({ signal })).steps) {
+		const planned = (await prepare({ signal })).steps;
+		// Executing makes this plan stale, so the step methods need a new prepare().
+		steps = undefined;
+		for (const planStep of planned) {
 			const { step, signer: stepSigner, publicKey } = planStep;
 			// `build()` takes no signal, so check it before building and signing.
 			signal?.throwIfAborted();
