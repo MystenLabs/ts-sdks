@@ -76,11 +76,7 @@ describe('updateAddressAliases', () => {
 			// Running the same update again does nothing, with no prompts, though the current signer's
 			// key is no longer an alias.
 			log.length = 0;
-			expect(await updateAddressAliases(options).prepare()).toEqual({
-				steps: [],
-				alreadyAdded: [pq.toSuiAddress()],
-				alreadyRemoved: [account],
-			});
+			expect(await updateAddressAliases(options).prepare()).toEqual([]);
 			expect(await collect(updateAddressAliases(options).run())).toEqual([]);
 			expect(log).toEqual([]);
 
@@ -222,13 +218,13 @@ describe('updateAddressAliases', () => {
 
 		const options = { client, signer: ed, add: [a, b], remove: [account] };
 		const update = updateAddressAliases(options);
-		expect((await update.prepare()).steps.map((s) => s.step)).toEqual(['enable', 'add', 'remove']);
+		expect((await update.prepare()).map((s) => s.step)).toEqual(['enable', 'add', 'remove']);
 		await execute(update.enable(), ed);
 		await execute(update.add(), ed);
 
 		// Stopped before `remove`: running the same update again runs only `remove`.
 		const resumed = updateAddressAliases(options);
-		expect((await resumed.prepare()).steps.map((s) => s.step)).toEqual(['remove']);
+		expect((await resumed.prepare()).map((s) => s.step)).toEqual(['remove']);
 		expect((await collect(resumed.run())).map((s) => s.step)).toEqual(['remove']);
 		expect(await aliasesOf(account)).toEqual([a.toSuiAddress(), b.toSuiAddress()].sort());
 	});
@@ -269,7 +265,7 @@ describe('updateAddressAliases', () => {
 		// Nothing to remove, so nothing to do.
 		expect(
 			await updateAddressAliases({ client, signer: ed, remove: [other.toSuiAddress()] }).prepare(),
-		).toEqual({ steps: [], alreadyAdded: [], alreadyRemoved: [other.toSuiAddress()] });
+		).toEqual([]);
 
 		expect(() =>
 			updateAddressAliases({ client, signer: ed, add: [other], remove: [other.toSuiAddress()] }),

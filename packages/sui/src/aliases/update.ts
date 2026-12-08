@@ -32,8 +32,8 @@ export interface UpdateAddressAliasesOptions {
 	add?: (Signer | PublicKey | string)[];
 	/**
 	 * Addresses to take out of the account's alias set. One that isn't an alias (a mistyped address,
-	 * or the wrong address form) is skipped, not an error, and `run()` doesn't report it: call
-	 * `prepare()` and check `alreadyRemoved` before `run()`.
+	 * or the wrong address form) is skipped without an error, so check `client.getAddressAliases()`
+	 * if you need to know.
 	 */
 	remove?: string[];
 }
@@ -51,22 +51,14 @@ export interface AddressAliasStepResult {
 	digest: string;
 }
 
-export interface AddressAliasPlan {
-	/** The transactions to run, in order. Empty when there's nothing left to do. */
-	steps: AddressAliasStep[];
-	/** Addresses in the set that entries in `add` already match, so aren't added again. */
-	alreadyAdded: string[];
-	/** Addresses in `remove` that aren't aliases, so aren't removed. */
-	alreadyRemoved: string[];
-}
-
 export interface AddressAliasUpdate {
 	/**
-	 * Reads the account's alias set and plans what's left to do against it. It doesn't ask any
-	 * signer to sign. The step methods build from the latest plan, and throw once `run()` starts or
-	 * submits a transaction or another `prepare()` starts, until `prepare()` is called again.
+	 * For submitting the steps yourself; `run()` doesn't need it. Reads the account's alias set and
+	 * returns the steps left to run, in order, or none when it's done. It doesn't ask any signer to
+	 * sign. The step methods build from these steps, and throw once `run()` starts or submits a
+	 * transaction or another `prepare()` starts, until `prepare()` is called again.
 	 */
-	prepare(options?: { signal?: AbortSignal }): Promise<AddressAliasPlan>;
+	prepare(options?: { signal?: AbortSignal }): Promise<AddressAliasStep[]>;
 	/** The `enable` transaction, signed by the current signer. */
 	enable(): Transaction;
 	/** The `add` transaction, signed by the current signer. */
@@ -79,7 +71,7 @@ export interface AddressAliasUpdate {
 	 */
 	remove(): Transaction;
 	/**
-	 * Plans from the chain like `prepare()`, then signs, executes and waits for each step, yielding
+	 * Reads the alias set and plans on its own, then signs, executes and waits for each step, yielding
 	 * after each one. Before submitting, it checks that each signature was made with the key its
 	 * signer reported. Calling it again finishes an update that stopped partway, or does nothing.
 	 */
@@ -205,11 +197,11 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 	// The latest prepare()'s plan, for the step methods.
 	let latest: { generation: number; steps: AddressAliasStep[]; objectId: string } | undefined;
 
-	async function prepare({ signal }: { signal?: AbortSignal } = {}): Promise<AddressAliasPlan> {
+	async function prepare({ signal }: { signal?: AbortSignal } = {}): Promise<AddressAliasStep[]> {
 		const started = ++generation;
-		const { objectId, ...result } = await plan(signal);
-		if (generation === started) latest = { generation, steps: result.steps, objectId };
-		return result;
+		const { steps, objectId } = await plan(signal);
+		if (generation === started) latest = { generation, steps, objectId };
+		return steps;
 	}
 
 	async function plan(signal?: AbortSignal) {
@@ -246,14 +238,7 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 			);
 		}
 
-		return {
-			steps: planned,
-			objectId: addressAliases.objectId,
-			alreadyAdded: members
-				.filter((m) => !toAdd.includes(m))
-				.map((m) => aliases.find((a) => matches(m, a))!),
-			alreadyRemoved: toRemove.filter((a) => !removing.includes(a)),
-		};
+		return { steps: planned, objectId: addressAliases.objectId };
 	}
 
 	function buildStep(step: AddressAliasStepName) {

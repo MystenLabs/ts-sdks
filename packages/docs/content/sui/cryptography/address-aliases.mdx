@@ -32,12 +32,6 @@ const update = updateAddressAliases({
 	remove: [account], // retires the original key
 });
 
-const plan = await update.prepare(); // reads the alias set; nothing is signed
-if (plan.alreadyRemoved.length > 0) {
-	throw new Error(`Not aliases (or already removed): ${plan.alreadyRemoved.join(', ')}`);
-}
-console.log('Already aliases:', plan.alreadyAdded);
-
 for await (const { step, digest } of update.run()) {
 	console.log(step, digest);
 }
@@ -50,16 +44,12 @@ const signer = mldsa65Keypair.forAddress(account);
 `add` takes signers, public keys and addresses; a signer or public key adds its key's address. An
 address is matched exactly, so the other zkLogin address form of an existing alias is added as a new
 alias; pass the public key to match both forms. `remove` takes addresses. What's already done is
-skipped: an entry in `add` that's already an alias is listed in `alreadyAdded`, and an address in
-`remove` that isn't one in `alreadyRemoved`. A skipped removal isn't an error, so a mistyped address
-or the wrong address form would leave the key you meant to retire in place. Check `alreadyRemoved`
-from `prepare()` before `run()`, as above.
+skipped: an entry in `add` that's already an alias, and an address in `remove` that isn't one. A
+skipped removal isn't an error, so check `client.getAddressAliases()` if you need to know.
 
-`prepare()` only reads the alias set and returns the plan; it never asks anyone to sign. `run()`
-plans again from the alias set each time, then signs, executes and waits for each step. After a
-failure, call `run()` again, on the same update or a new one with the same options, and it finishes
-what's left. After a success, `run()` has nothing left to do; the guarded examples instead stop at
-their check, because the removed address is now listed in `alreadyRemoved`.
+`run()` reads the alias set and plans on its own each time, then signs, executes and waits for each
+step. After a failure, call `run()` again, on the same update or a new one with the same options,
+and it finishes what's left. After a success, `run()` has nothing left to do.
 
 ## Signing order
 
@@ -135,12 +125,6 @@ const update = updateAddressAliases({
 	remove: [wallet.getPublicKey().toSuiAddress()],
 });
 
-const plan = await update.prepare();
-if (plan.alreadyRemoved.length > 0) {
-	throw new Error(`Not aliases (or already removed): ${plan.alreadyRemoved.join(', ')}`);
-}
-console.log('Already aliases:', plan.alreadyAdded);
-
 for await (const { step, digest } of update.run()) {
 	console.log(step, digest);
 }
@@ -156,10 +140,10 @@ identify a key by its own address, for example `signer.getPublicKey().toSuiAddre
 
 Wallets should call `prepare()` and submit the steps through their own signing and execution path,
 rather than `run()`. `enable()`, `add()` and `remove()` build each step's transaction from the
-latest `prepare()`. A plan is stale once `run()` starts or another `prepare()` starts; call
-`prepare()` again. They call [restricted](/sui/transactions/reference#restricted-move-calls) Move
-functions, so build or serialize them with `restrictedMoveCalls: []`. A dApp that must execute
-through `dAppKit.signAndExecuteTransaction` can do the same:
+latest `prepare()`. They throw once `run()` starts or another `prepare()` starts; call `prepare()`
+again. They call [restricted](/sui/transactions/reference#restricted-move-calls) Move functions, so
+build or serialize them with `restrictedMoveCalls: []`. A dApp that must execute through
+`dAppKit.signAndExecuteTransaction` can do the same:
 
 ```typescript
 import { updateAddressAliases } from '@mysten/sui/aliases';
@@ -184,10 +168,7 @@ async function execute(signer: Signer, bytes: Uint8Array) {
 	return client.core.executeTransaction({ transaction: bytes, signatures: [signature] });
 }
 
-const { steps, alreadyRemoved } = await update.prepare();
-if (alreadyRemoved.length > 0) {
-	throw new Error(`Not aliases (or already removed): ${alreadyRemoved.join(', ')}`);
-}
+const steps = await update.prepare();
 for (const { step, signer } of steps) {
 	const transaction = update[step]();
 	const options = { client, restrictedMoveCalls: [] };

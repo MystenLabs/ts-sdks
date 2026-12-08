@@ -3,7 +3,6 @@
 
 export { updateAddressAliases, AddressAliasError } from './update.js';
 export type {
-	AddressAliasPlan,
 	AddressAliasStep,
 	AddressAliasStepName,
 	AddressAliasStepResult,
