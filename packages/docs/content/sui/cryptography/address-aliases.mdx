@@ -11,24 +11,24 @@ keywords:
 
 An account's address aliases are the addresses whose signatures are accepted for it (see
 [Address aliases](/sui/cryptography#address-aliases)). `updateAddressAliases` from
-`@mysten/sui/aliases` adds and removes aliases, for example to move an Ed25519 account to a hybrid
-Ed25519 + ML-DSA-65 key without changing its address.
+`@mysten/sui/aliases` adds and removes aliases, for example to move an Ed25519 account to a
+post-quantum ML-DSA-65 key without changing its address.
 
 ## Run an update with a signer
 
 ```typescript
 import { updateAddressAliases } from '@mysten/sui/aliases';
-import type { Signer } from '@mysten/sui/cryptography';
 import type { SuiGrpcClient } from '@mysten/sui/grpc';
 import type { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519';
+import type { MLDSA65Keypair } from '@mysten/sui/keypairs/mldsa65';
 
-declare const client: SuiGrpcClient, ed25519Keypair: Ed25519Keypair, hybridSigner: Signer;
+declare const client: SuiGrpcClient, ed25519Keypair: Ed25519Keypair, mldsa65Keypair: MLDSA65Keypair;
 
 const account = ed25519Keypair.toSuiAddress();
 const update = updateAddressAliases({
 	client,
 	signer: ed25519Keypair, // signs for the account now
-	add: [hybridSigner], // becomes an alias, and signs the removal
+	add: [mldsa65Keypair], // becomes an alias, and signs the removal
 	remove: [account], // retires the original key
 });
 
@@ -43,7 +43,7 @@ for await (const { step, digest } of update.run()) {
 }
 
 // From now on, sign for the account with the new key, including for later updates.
-const signer = hybridSigner.forAddress(account);
+const signer = mldsa65Keypair.forAddress(account);
 ```
 
 `signer` signs for the account: its own key, or a current alias's signer from `forAddress(account)`.
@@ -119,18 +119,18 @@ transaction and executes it through `client`. Accounts that already sign through
 
 ```typescript
 import { updateAddressAliases } from '@mysten/sui/aliases';
-import type { Signer } from '@mysten/sui/cryptography';
 import type { SuiGrpcClient } from '@mysten/sui/grpc';
+import type { MLDSA65Keypair } from '@mysten/sui/keypairs/mldsa65';
 import { CurrentAccountSigner } from '@mysten/dapp-kit-core';
 import type { DAppKit } from '@mysten/dapp-kit-core';
 
-declare const dAppKit: DAppKit, client: SuiGrpcClient, hybridSigner: Signer;
+declare const dAppKit: DAppKit, client: SuiGrpcClient, mldsa65Keypair: MLDSA65Keypair;
 
 const wallet = new CurrentAccountSigner(dAppKit);
 const update = updateAddressAliases({
 	client,
 	signer: wallet,
-	add: [hybridSigner],
+	add: [mldsa65Keypair],
 	// Retires the key the wallet signs with. On a first migration that's the account's own address.
 	remove: [wallet.getPublicKey().toSuiAddress()],
 });
@@ -165,16 +165,17 @@ through `dAppKit.signAndExecuteTransaction` can do the same:
 import { updateAddressAliases } from '@mysten/sui/aliases';
 import type { Signer } from '@mysten/sui/cryptography';
 import type { SuiGrpcClient } from '@mysten/sui/grpc';
+import type { MLDSA65Keypair } from '@mysten/sui/keypairs/mldsa65';
 import { CurrentAccountSigner } from '@mysten/dapp-kit-core';
 import type { DAppKit } from '@mysten/dapp-kit-core';
 
-declare const dAppKit: DAppKit, client: SuiGrpcClient, hybridSigner: Signer;
+declare const dAppKit: DAppKit, client: SuiGrpcClient, mldsa65Keypair: MLDSA65Keypair;
 
 const wallet = new CurrentAccountSigner(dAppKit);
 const update = updateAddressAliases({
 	client,
 	signer: wallet,
-	add: [hybridSigner],
+	add: [mldsa65Keypair],
 	remove: [wallet.getPublicKey().toSuiAddress()],
 });
 
@@ -193,7 +194,7 @@ for (const { step, signer } of steps) {
 	const result =
 		signer === wallet
 			? await dAppKit.signAndExecuteTransaction({ transaction: await transaction.toJSON(options) })
-			: await execute(signer, await transaction.build(options)); // hybridSigner, for `remove`
+			: await execute(signer, await transaction.build(options)); // mldsa65Keypair, for `remove`
 	if (result.FailedTransaction) {
 		throw new Error(`${step} failed: ${result.FailedTransaction.status.error?.message}`);
 	}

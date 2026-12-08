@@ -7,7 +7,6 @@ import { AddressAliasError, updateAddressAliases } from '../../src/aliases/index
 import { AccountSigner, Signer } from '../../src/cryptography/index.js';
 import { Ed25519Keypair } from '../../src/keypairs/ed25519/index.js';
 import { MLDSA65Keypair } from '../../src/keypairs/mldsa65/index.js';
-import { MultiSigPublicKey, MultiSigSigner } from '../../src/multisig/index.js';
 import { Transaction } from '../../src/transactions/index.js';
 import { createTestWithAllClients, DEFAULT_RECIPIENT, setup, TestToolbox } from './utils/setup.js';
 
@@ -18,18 +17,6 @@ describe('updateAddressAliases', () => {
 	beforeAll(async () => {
 		toolbox = await setup();
 	});
-
-	function hybridSigner(ed25519: Ed25519Keypair) {
-		const pq = MLDSA65Keypair.generate();
-		const committee = MultiSigPublicKey.fromPublicKeys({
-			threshold: 2,
-			publicKeys: [
-				{ publicKey: ed25519.getPublicKey(), weight: 1 },
-				{ publicKey: pq.getPublicKey(), weight: 1 },
-			],
-		});
-		return new MultiSigSigner(committee, [ed25519, pq]);
-	}
 
 	/** Records each signature request as `<name>:<kind>`. */
 	function recording(signer: Signer, name: string, log: string[]): Signer {
@@ -67,37 +54,37 @@ describe('updateAddressAliases', () => {
 	}
 
 	testWithAllClients(
-		'migrates an Ed25519 account to a hybrid alias, in the expected signing order',
+		'migrates an Ed25519 account to an ML-DSA-65 alias, in the expected signing order',
 		async (client) => {
 			const ed = Ed25519Keypair.generate();
 			const account = ed.toSuiAddress();
-			const hybrid = hybridSigner(ed);
+			const pq = MLDSA65Keypair.generate();
 			await fund(account);
 
 			const log: string[] = [];
 			const options = {
 				client,
 				signer: recording(ed, 'current', log),
-				add: [recording(hybrid, 'new', log)],
+				add: [recording(pq, 'new', log)],
 				remove: [account],
 			};
 			const steps = await collect(updateAddressAliases(options).run());
 			expect(steps.map((s) => s.step)).toEqual(['enable', 'add', 'remove']);
 			expect(log).toEqual(['current:transaction', 'current:transaction', 'new:transaction']);
-			expect(await aliasesOf(account)).toEqual([hybrid.toSuiAddress()]);
+			expect(await aliasesOf(account)).toEqual([pq.toSuiAddress()]);
 
 			// Running the same update again does nothing, with no prompts, though the current signer's
 			// key is no longer an alias.
 			log.length = 0;
 			expect(await updateAddressAliases(options).prepare()).toEqual({
 				steps: [],
-				alreadyAdded: [hybrid.toSuiAddress()],
+				alreadyAdded: [pq.toSuiAddress()],
 				alreadyRemoved: [account],
 			});
 			expect(await collect(updateAddressAliases(options).run())).toEqual([]);
 			expect(log).toEqual([]);
 
-			const signer = hybrid.forAddress(account);
+			const signer = pq.forAddress(account);
 			const pay = new Transaction();
 			pay.transferObjects([pay.splitCoins(pay.gas, [1])], DEFAULT_RECIPIENT);
 			const paid = await signer.signAndExecuteTransaction({ transaction: pay, client });
@@ -111,7 +98,7 @@ describe('updateAddressAliases', () => {
 					client,
 					signer: recording(signer, 'alias', log),
 					add: [recording(next, 'next', log)],
-					remove: [hybrid.toSuiAddress()],
+					remove: [pq.toSuiAddress()],
 				}).run(),
 			);
 			expect(second.map((s) => s.step)).toEqual(['add', 'remove']);
