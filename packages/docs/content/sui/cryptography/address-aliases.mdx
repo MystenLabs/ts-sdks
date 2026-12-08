@@ -47,7 +47,9 @@ const signer = hybridSigner.forAddress(account);
 ```
 
 `signer` signs for the account: its own key, or a current alias's signer from `forAddress(account)`.
-`add` takes signers, public keys and addresses; a signer or public key adds its key's address.
+`add` takes signers, public keys and addresses; a signer or public key adds its key's address. A
+bare address is matched exactly and not checked, so passing the other zkLogin address form of an
+existing alias adds it again, taking a second slot; pass the public key to match both forms.
 `remove` takes addresses. What's already done is skipped: an entry in `add` that's already an alias
 is listed in `alreadyAdded`, and an address in `remove` that isn't one in `alreadyRemoved`. A
 skipped removal isn't an error, so a mistyped address or the wrong address form would leave the key
@@ -112,7 +114,8 @@ const signer = memberSigner.forAddress(accountSigner.toSuiAddress());
 
 Pass dApp Kit's `CurrentAccountSigner` as `signer`, as it is rather than through `forAddress`, since
 the wallet already reports the account. Then call `run()`. It asks the wallet to sign each
-transaction and executes it through `client`.
+transaction and executes it through `client`. Accounts that already sign through an alias need
+`@mysten/dapp-kit-core` 2.0.5 or later.
 
 ```typescript
 import { updateAddressAliases } from '@mysten/sui/aliases';
@@ -153,9 +156,10 @@ identify a key by its own address, for example `signer.getPublicKey().toSuiAddre
 
 Wallets should call `prepare()` and submit the steps through their own signing and execution path,
 rather than `run()`. `enable()`, `add()` and `remove()` build each step's transaction from the
-latest `prepare()`. They call [restricted](/sui/transactions/reference#restricted-move-calls) Move
-functions, so build or serialize them with `restrictedMoveCalls: []`. A dApp that must execute
-through `dAppKit.signAndExecuteTransaction` can do the same:
+latest `prepare()`, and throw once `run()` starts after it. They call
+[restricted](/sui/transactions/reference#restricted-move-calls) Move functions, so build or
+serialize them with `restrictedMoveCalls: []`. A dApp that must execute through
+`dAppKit.signAndExecuteTransaction` can do the same:
 
 ```typescript
 import { updateAddressAliases } from '@mysten/sui/aliases';
@@ -212,7 +216,9 @@ the key it signs with. In a dApp, use `run()` when you can.
   added, before any removals.
 
 `AddressAliasError` covers invalid input, a signer whose public key can't be read, planning errors
-(a current signer that isn't an alias, the alias limit, a step method called without a plan), a
-signature made with a different key than its signer reported, a failed transaction, and a wait that
-fails after a step executed. Errors from the signer or the transport, such as a wallet refusing to
-sign or validators rejecting a signature, pass through as they are.
+(a current signer that isn't an alias, the alias limit, a step method called without a current plan
+or for a step the plan doesn't have), a signature made with a different key than its signer
+reported, a failed transaction, and a wait that fails after a step executed. Other errors pass
+through as they are: from the signer or the transport (such as a wallet refusing to sign or
+validators rejecting a signature), from building a transaction (such as having no gas), and from an
+aborted `signal`.

@@ -25,7 +25,9 @@ export interface UpdateAddressAliasesOptions {
 	signer: Signer;
 	/**
 	 * Members to add to the account's alias set: a signer or public key adds its key's address, and
-	 * a string adds that address. The first signer here signs `remove`.
+	 * a string adds that address. The first signer here signs `remove`. An address is matched exactly
+	 * and not checked, so the other zkLogin address form of an existing alias is added again, taking a
+	 * second slot; pass the public key to match both forms.
 	 */
 	add?: (Signer | PublicKey | string)[];
 	/**
@@ -36,7 +38,7 @@ export interface UpdateAddressAliasesOptions {
 	remove?: string[];
 }
 
-export type AddressAliasStepName = 'enable' | 'add' | 'remove';
+export type AddressAliasStepName = AddressAliasStep['step'];
 
 /** A transaction to run. `publicKey` is the key `signer` must sign it with. */
 export type AddressAliasStep =
@@ -61,17 +63,29 @@ export interface AddressAliasPlan {
 export interface AddressAliasUpdate {
 	/**
 	 * Reads the account's alias set and plans what's left to do against it. It doesn't ask any
-	 * signer to sign. The step methods build their transactions from the latest plan.
+	 * signer to sign. The step methods build their transactions from the latest call's plan, and
+	 * throw if there is none or if `run()` has started or submitted a transaction since that call
+	 * started.
 	 */
 	prepare(options?: { signal?: AbortSignal }): Promise<AddressAliasPlan>;
-	/** The `enable` transaction, signed by the current signer. */
+	/**
+	 * The `enable` transaction, signed by the current signer. Unlike `run()`, nothing checks that
+	 * the signature was made with the step's `publicKey`.
+	 */
 	enable(): Transaction;
-	/** The `add` transaction, signed by the current signer. */
+	/**
+	 * The `add` transaction, signed by the current signer. Unlike `run()`, nothing checks that the
+	 * signature was made with the step's `publicKey`.
+	 */
 	add(): Transaction;
-	/** The `remove` transaction, signed by its step's `signer`. */
+	/**
+	 * The `remove` transaction, signed by its step's `signer`. Unlike `run()`, nothing checks that
+	 * the signature was made with the step's `publicKey`: check it before submitting, or a signer
+	 * that signs with a different key could remove that key.
+	 */
 	remove(): Transaction;
 	/**
-	 * Plans from the chain with `prepare()`, then signs, executes and waits for each step, yielding
+	 * Plans from the chain like `prepare()`, then signs, executes and waits for each step, yielding
 	 * after each one. Before submitting, it checks that each signature was made with the key its
 	 * signer reported. Calling it again finishes an update that stopped partway, or does nothing.
 	 */
@@ -190,14 +204,27 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 	const remover = firstSigner
 		? { signer: firstSigner.signer!, publicKey: firstSigner.publicKey! }
 		: current;
+	const roles: Record<AddressAliasStepName, string> = {
+		enable: 'current signer',
+		add: 'current signer',
+		remove: firstSigner ? 'first signer in `add`' : 'current signer',
+	};
 
-	// The latest plan, for the step methods.
-	let steps: AddressAliasStep[] | undefined;
-	let objectId: string | undefined;
+	// run() bumps this when it starts and before each submit, making plans read before then stale.
+	let generation = 0;
+	// The latest prepare()'s plan, for the step methods.
+	let latest: { generation: number; steps: AddressAliasStep[]; objectId: string } | undefined;
 
 	async function prepare({ signal }: { signal?: AbortSignal } = {}): Promise<AddressAliasPlan> {
+		const started = generation;
 		// The previous plan is stale once a new one starts, even if this one throws.
-		steps = undefined;
+		latest = undefined;
+		const { objectId, ...result } = await plan(signal);
+		if (generation === started) latest = { generation, steps: result.steps, objectId };
+		return result;
+	}
+
+	async function plan(signal?: AbortSignal) {
 		// Read for the alias set's object ID and whether `enable` is needed. The other checks only
 		// turn would-be Move aborts and signature failures into clearer errors.
 		const { addressAliases } = await client.core.getAddressAliases({ address, signal });
@@ -217,7 +244,7 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 		}
 
 		// Signers are only checked for the steps they sign, so a finished update can run again.
-		const currentSigns = planned.some((s) => s.publicKey === currentKey);
+		const currentSigns = planned.some((s) => roles[s.step] === 'current signer');
 		if (currentSigns && !aliases.some((a) => currentKey.verifyAddress(a))) {
 			throw new AddressAliasError(
 				addressAliases.enabled
@@ -231,10 +258,9 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 			);
 		}
 
-		objectId = addressAliases.objectId;
-		steps = planned;
 		return {
-			steps,
+			steps: planned,
+			objectId: addressAliases.objectId,
 			alreadyAdded: members
 				.filter((m) => !toAdd.includes(m))
 				.map((m) => aliases.find((a) => matches(m, a))!),
@@ -242,13 +268,15 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 		};
 	}
 
-	function stepOf(step: AddressAliasStepName) {
-		if (!steps) throw new AddressAliasError(`Call prepare() before ${step}()`);
-		const found = steps.find((s) => s.step === step);
+	function buildStep(step: AddressAliasStepName) {
+		if (latest?.generation !== generation) {
+			throw new AddressAliasError(`Call prepare() before ${step}()`);
+		}
+		const found = latest.steps.find((s) => s.step === step);
 		if (!found) throw new AddressAliasError(`This update has no ${step} step`);
-		return found;
+		return build(found, latest.objectId);
 	}
-	function build(step: AddressAliasStep) {
+	function build(step: AddressAliasStep, objectId: string) {
 		const tx = new Transaction();
 		tx.setSender(address);
 		if (step.step === 'enable') {
@@ -260,7 +288,7 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 			for (const alias of step.aliases) {
 				tx.moveCall({
 					target: `0x2::address_alias::${step.step}`,
-					arguments: [tx.object(objectId!), tx.pure.address(alias)],
+					arguments: [tx.object(objectId), tx.pure.address(alias)],
 				});
 			}
 		}
@@ -268,20 +296,21 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 	}
 
 	async function* run({ signal }: { signal?: AbortSignal } = {}) {
-		const planned = (await prepare({ signal })).steps;
-		// Executing makes this plan stale, so the step methods need a new prepare().
-		steps = undefined;
+		// Plans read before this run may be out of date: it may submit, or find their steps done.
+		generation++;
+		const { steps: planned, objectId } = await plan(signal);
 		for (const planStep of planned) {
 			const { step, signer: stepSigner, publicKey } = planStep;
 			// `build()` takes no signal, so check it before building and signing.
 			signal?.throwIfAborted();
 			// These transactions only make the alias calls built here, so allow restricted calls.
-			const bytes = await build(planStep).build({ client, restrictedMoveCalls: [] });
+			const bytes = await build(planStep, objectId).build({ client, restrictedMoveCalls: [] });
 			signal?.throwIfAborted();
 			const { signature } = await stepSigner.signTransaction(bytes);
 			// The checks used the reported key, so it must be the key that signed.
-			const role = publicKey === currentKey ? 'current signer' : 'first signer in `add`';
-			checkSignedWith(signature, publicKey, role);
+			checkSignedWith(signature, publicKey, roles[step]);
+			// Executing makes every plan read so far stale, so the step methods need a new prepare().
+			generation++;
 			const result = await client.core.executeTransaction({
 				transaction: bytes,
 				signatures: [signature],
@@ -309,9 +338,9 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 
 	return {
 		prepare,
-		enable: () => build(stepOf('enable')),
-		add: () => build(stepOf('add')),
-		remove: () => build(stepOf('remove')),
+		enable: () => buildStep('enable'),
+		add: () => buildStep('add'),
+		remove: () => buildStep('remove'),
 		run,
 	};
 }
