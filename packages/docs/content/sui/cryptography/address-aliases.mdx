@@ -156,10 +156,10 @@ identify a key by its own address, for example `signer.getPublicKey().toSuiAddre
 
 Wallets should call `prepare()` and submit the steps through their own signing and execution path,
 rather than `run()`. `enable()`, `add()` and `remove()` build each step's transaction from the
-latest `prepare()`. A plan is stale once `run()` submits a transaction; call `prepare()` again. They
-call [restricted](/sui/transactions/reference#restricted-move-calls) Move functions, so build or
-serialize them with `restrictedMoveCalls: []`. A dApp that must execute through
-`dAppKit.signAndExecuteTransaction` can do the same:
+latest `prepare()`. A plan is stale once `run()` starts or another `prepare()` starts; call
+`prepare()` again. They call [restricted](/sui/transactions/reference#restricted-move-calls) Move
+functions, so build or serialize them with `restrictedMoveCalls: []`. A dApp that must execute
+through `dAppKit.signAndExecuteTransaction` can do the same:
 
 ```typescript
 import { updateAddressAliases } from '@mysten/sui/aliases';
