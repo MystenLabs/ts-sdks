@@ -31,10 +31,11 @@ export interface UpdateAddressAliasesOptions {
 
 export type AddressAliasStepName = 'enable' | 'add' | 'remove';
 
+/** A transaction to run. `publicKey` is the key `signer` must sign it with. */
 export type AddressAliasStep =
-	| { step: 'enable'; signer: Signer }
-	| { step: 'add'; aliases: string[]; signer: Signer }
-	| { step: 'remove'; aliases: string[]; signer: Signer };
+	| { step: 'enable'; signer: Signer; publicKey: PublicKey }
+	| { step: 'add'; aliases: string[]; signer: Signer; publicKey: PublicKey }
+	| { step: 'remove'; aliases: string[]; signer: Signer; publicKey: PublicKey };
 
 export interface AddressAliasStepResult {
 	step: AddressAliasStepName;
@@ -44,7 +45,7 @@ export interface AddressAliasStepResult {
 export interface AddressAliasPlan {
 	/** The transactions to run, in order. Empty when there's nothing left to do. */
 	steps: AddressAliasStep[];
-	/** Addresses of signers in `add` that are already aliases, so aren't added again. */
+	/** Aliases that signers in `add` already have in the set, so aren't added again. */
 	alreadyAdded: string[];
 	/** Addresses in `remove` that aren't aliases, so aren't removed. */
 	alreadyRemoved: string[];
@@ -52,8 +53,9 @@ export interface AddressAliasPlan {
 
 export interface AddressAliasUpdate {
 	/**
-	 * Reads the account's alias set and plans what's left to do against it. Each signer that will
-	 * sign a transaction from `add` signs a personal message first.
+	 * Reads the account's alias set and plans what's left to do against it. Each signer in `add`
+	 * that isn't an alias yet, and the first signer in `add` if it signs `remove`, first signs a
+	 * personal message.
 	 */
 	prepare(options?: { signal?: AbortSignal }): Promise<AddressAliasPlan>;
 	/** The `enable` transaction, signed by the current signer. */
@@ -65,7 +67,8 @@ export interface AddressAliasUpdate {
 	/**
 	 * Runs `prepare()` unless it already ran, then signs, executes and waits for each step. Yields
 	 * after each step. Before submitting, it checks that each signature was made with the key its
-	 * signer reported.
+	 * signer reported. Calling it again plans again from the chain, so it finishes an update that
+	 * stopped partway.
 	 */
 	run(options?: { signal?: AbortSignal }): AsyncGenerator<AddressAliasStepResult>;
 }
@@ -160,14 +163,18 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 		const toAdd = newSigners.filter(({ publicKey }) => !isAlias(publicKey));
 		const removing = toRemove.filter((a) => aliases.includes(a));
 
+		const current = { signer, publicKey: currentKey };
 		const planned: AddressAliasStep[] = [];
 		if (toAdd.length > 0) {
-			planned.push({ step: 'add', aliases: toAdd.map(({ alias }) => alias), signer });
+			planned.push({ step: 'add', aliases: toAdd.map(({ alias }) => alias), ...current });
 		}
 		if (removing.length > 0) {
-			planned.push({ step: 'remove', aliases: removing, signer: remover.signer });
+			const { signer: s, publicKey } = remover;
+			planned.push({ step: 'remove', aliases: removing, signer: s, publicKey });
 		}
-		if (!addressAliases.enabled && planned.length > 0) planned.unshift({ step: 'enable', signer });
+		if (!addressAliases.enabled && planned.length > 0) {
+			planned.unshift({ step: 'enable', ...current });
+		}
 
 		// Signers are only checked for the steps they sign, so a finished update can run again.
 		if (planned.some((s) => s.signer === signer) && !isAlias(currentKey)) {
@@ -183,17 +190,16 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 			);
 		}
 
-		// Each new signer that signs a transaction proves its key first: those being added, and the
-		// remover.
-		const proving = [...toAdd];
-		if (removing.length > 0 && newSigners.length > 0 && !toAdd.includes(newSigners[0])) {
-			proving.push(newSigners[0]);
-		}
+		// Signers in `add` that aren't aliases yet, and the first one if it signs `remove`, prove
+		// their key.
+		const proving = newSigners.filter(
+			(s) => toAdd.includes(s) || (removing.length > 0 && s === remover),
+		);
 		for (const { signer: s, publicKey, alias } of proving) {
-			const message = new TextEncoder().encode(`Add ${alias} as an address alias of ${address}`);
+			const message = new TextEncoder().encode(`Verify ${alias} as an address alias of ${address}`);
 			const { signature } = await s.signPersonalMessage(message);
-			// The address added is the reported key's, so it must be the key that signs.
-			checkSignedWith(signature, publicKey, `signer to add (${alias})`);
+			// The checks used the reported key, so it must be the key that signs.
+			checkSignedWith(signature, publicKey, `signer in \`add\` (${alias})`);
 			// Check the key against its own address, not the account's alias set.
 			const result = await client.core.verifySignature({
 				personalMessage: message,
@@ -212,7 +218,9 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 		steps = planned;
 		return {
 			steps,
-			alreadyAdded: newSigners.filter((s) => !toAdd.includes(s)).map(({ alias }) => alias),
+			alreadyAdded: newSigners
+				.filter((s) => !toAdd.includes(s))
+				.map(({ publicKey }) => aliases.find((a) => publicKey.verifyAddress(a))!),
 			alreadyRemoved: toRemove.filter((a) => !removing.includes(a)),
 		};
 	}
@@ -266,19 +274,25 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 	};
 
 	async function* run({ signal }: { signal?: AbortSignal } = {}) {
-		for (const { step, signer: stepSigner } of steps ?? (await prepare({ signal })).steps) {
+		try {
+			yield* runSteps(steps ?? (await prepare({ signal })).steps, signal);
+		} finally {
+			// The plan is stale once any step ran or failed, so the next run reads the chain again.
+			steps = undefined;
+		}
+	}
+
+	async function* runSteps(planned: AddressAliasStep[], signal?: AbortSignal) {
+		for (const { step, signer: stepSigner, publicKey } of planned) {
 			// `build()` takes no signal, so check it before building and signing.
 			signal?.throwIfAborted();
 			// These transactions only make the alias calls built here, so allow restricted calls.
 			const bytes = await builders[step]().build({ client, restrictedMoveCalls: [] });
 			signal?.throwIfAborted();
 			const { signature } = await stepSigner.signTransaction(bytes);
-			// The checks against `remove` used the reported key, so it must be the key that signed.
-			const byNewSigner = step === 'remove' && newSigners.length > 0;
-			const [key, role] = byNewSigner
-				? [remover.publicKey, 'first signer in `add`']
-				: [currentKey, 'current signer'];
-			checkSignedWith(signature, key, role);
+			// The checks used the reported key, so it must be the key that signed.
+			const role = publicKey === currentKey ? 'current signer' : 'first signer in `add`';
+			checkSignedWith(signature, publicKey, role);
 			const result = await client.core.executeTransaction({
 				transaction: bytes,
 				signatures: [signature],
