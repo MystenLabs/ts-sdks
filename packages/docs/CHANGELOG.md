@@ -1,5 +1,12 @@
 # @mysten/docs
 
+## 0.1.99
+
+### Patch Changes
+
+- Updated dependencies [77929d6]
+  - @mysten/deepbook-v3@3.2.0
+
 ## 0.1.98
 
 ### Patch Changes
