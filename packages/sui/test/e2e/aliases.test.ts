@@ -67,7 +67,7 @@ describe('updateAddressAliases', () => {
 	}
 
 	testWithAllClients(
-		'migrates an Ed25519 account to a hybrid alias, in the expected prompt order',
+		'migrates an Ed25519 account to a hybrid alias, in the expected signing order',
 		async (client) => {
 			const ed = Ed25519Keypair.generate();
 			const account = ed.toSuiAddress();
@@ -83,12 +83,7 @@ describe('updateAddressAliases', () => {
 			};
 			const steps = await collect(updateAddressAliases(options).run());
 			expect(steps.map((s) => s.step)).toEqual(['enable', 'add', 'remove']);
-			expect(log).toEqual([
-				'new:message',
-				'current:transaction',
-				'current:transaction',
-				'new:transaction',
-			]);
+			expect(log).toEqual(['current:transaction', 'current:transaction', 'new:transaction']);
 			expect(await aliasesOf(account)).toEqual([hybrid.toSuiAddress()]);
 
 			// Running the same update again does nothing, with no prompts, though the current signer's
@@ -120,7 +115,7 @@ describe('updateAddressAliases', () => {
 				}).run(),
 			);
 			expect(second.map((s) => s.step)).toEqual(['add', 'remove']);
-			expect(log).toEqual(['next:message', 'alias:transaction', 'next:transaction']);
+			expect(log).toEqual(['alias:transaction', 'next:transaction']);
 			expect(await aliasesOf(account)).toEqual([next.toSuiAddress()]);
 
 			// Without a new signer, the current signer can't remove its own key.
@@ -133,6 +128,76 @@ describe('updateAddressAliases', () => {
 			).toThrow(/needs a signer in `add`/);
 		},
 	);
+
+	it('adds a member by address, who then signs for the account', async () => {
+		const client = toolbox.grpcClient;
+		const ed = Ed25519Keypair.generate();
+		const account = ed.toSuiAddress();
+		const member = Ed25519Keypair.generate();
+		await fund(account);
+
+		const added = await collect(
+			updateAddressAliases({ client, signer: ed, add: [member.toSuiAddress()] }).run(),
+		);
+		expect(added.map((s) => s.step)).toEqual(['enable', 'add']);
+		expect(await aliasesOf(account)).toEqual([account, member.toSuiAddress()].sort());
+
+		const pay = new Transaction();
+		pay.transferObjects([pay.splitCoins(pay.gas, [1])], DEFAULT_RECIPIENT);
+		const paid = await member
+			.forAddress(account)
+			.signAndExecuteTransaction({ transaction: pay, client });
+		expect(paid.Transaction?.effects.status.success).toBe(true);
+	});
+
+	it('stops before remove when the new key signs with another key', async () => {
+		const client = toolbox.grpcClient;
+		const ed = Ed25519Keypair.generate();
+		const account = ed.toSuiAddress();
+		const reported = Ed25519Keypair.generate();
+		const actual = Ed25519Keypair.generate();
+		await fund(account);
+
+		class Mismatched extends Signer {
+			getPublicKey = () => reported.getPublicKey();
+			getKeyScheme = () => reported.getKeyScheme();
+			sign = (bytes: Uint8Array) => actual.sign(bytes);
+			// Like a wallet that reports one account's key and signs with another.
+			override signTransaction = (bytes: Uint8Array) => actual.signTransaction(bytes);
+		}
+		const done: string[] = [];
+		await expect(async () => {
+			for await (const { step } of updateAddressAliases({
+				client,
+				signer: ed,
+				add: [new Mismatched()],
+				remove: [account],
+			}).run()) {
+				done.push(step);
+			}
+		}).rejects.toThrow(/first signer in `add` signed with the key for/);
+		expect(done).toEqual(['enable', 'add']);
+
+		// The current key is still an alias, so it can take the extra one out.
+		expect(await aliasesOf(account)).toEqual([account, reported.toSuiAddress()].sort());
+		await collect(
+			updateAddressAliases({ client, signer: ed, remove: [reported.toSuiAddress()] }).run(),
+		);
+		expect(await aliasesOf(account)).toEqual([account]);
+
+		// A signature over the reported key that doesn't verify fails `remove` on chain instead.
+		class Invalid extends Signer {
+			getPublicKey = () => reported.getPublicKey();
+			getKeyScheme = () => reported.getKeyScheme();
+			sign = (bytes: Uint8Array) => actual.sign(bytes);
+		}
+		await expect(
+			collect(
+				updateAddressAliases({ client, signer: ed, add: [new Invalid()], remove: [account] }).run(),
+			),
+		).rejects.toThrow();
+		expect(await aliasesOf(account)).toEqual([account, reported.toSuiAddress()].sort());
+	});
 
 	it('runs steps by hand, and resumes when run again', async () => {
 		const client = toolbox.grpcClient;
@@ -171,28 +236,6 @@ describe('updateAddressAliases', () => {
 		const ed = Ed25519Keypair.generate();
 		const account = ed.toSuiAddress();
 		const other = Ed25519Keypair.generate();
-
-		// A signer whose signatures don't verify for its address.
-		const impostor = Ed25519Keypair.generate();
-		class Liar extends Signer {
-			getPublicKey = () => other.getPublicKey();
-			getKeyScheme = () => other.getKeyScheme();
-			sign = (bytes: Uint8Array) => impostor.sign(bytes);
-		}
-		await expect(
-			updateAddressAliases({ client, signer: ed, add: [new Liar()] }).prepare(),
-		).rejects.toThrow(/can't sign for its address/);
-
-		// A signer that signs with a different key than it reports.
-		class Mismatched extends Signer {
-			getPublicKey = () => other.getPublicKey();
-			getKeyScheme = () => other.getKeyScheme();
-			sign = (bytes: Uint8Array) => impostor.sign(bytes);
-			override signPersonalMessage = (bytes: Uint8Array) => impostor.signPersonalMessage(bytes);
-		}
-		await expect(
-			updateAddressAliases({ client, signer: ed, add: [new Mismatched()] }).prepare(),
-		).rejects.toThrow(/signed with the key for/);
 
 		// Aliases not enabled, and the current signer's key isn't the account's.
 		await expect(

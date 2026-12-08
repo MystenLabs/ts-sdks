@@ -101,14 +101,12 @@ describe('updateAddressAliases', () => {
 
 	it('enables, adds and removes, with the first new signer removing', async () => {
 		const other = Ed25519Keypair.generate().toSuiAddress();
-		const { client, verifySignature } = mockClient([account, other]);
+		const { client } = mockClient([account, other]);
 		const update = updateAddressAliases({ client, signer: ed, add: [a, b], remove: [other] });
 		expect((await update.prepare()).steps).toMatchObject([
 			{ step: 'add', aliases: [a.toSuiAddress(), b.toSuiAddress()], signer: ed },
 			{ step: 'remove', aliases: [other], signer: a },
 		]);
-		// Both are being added, so both prove their key.
-		expect(verifySignature).toHaveBeenCalledTimes(2);
 		expect(calls(update.add())).toEqual(['address_alias::add', 'address_alias::add']);
 		expect(calls(update.remove())).toEqual(['address_alias::remove']);
 		expect(() => update.enable()).toThrow(/no enable step/);
@@ -125,16 +123,20 @@ describe('updateAddressAliases', () => {
 		expect((await idle.prepare()).steps).toEqual([]);
 	});
 
-	it('checks each new key against its own address', async () => {
-		const { client, verifySignature } = mockClient(null);
-		await updateAddressAliases({ client, signer: ed, add: [b] }).prepare();
-		expect(verifySignature).toHaveBeenCalledWith(
-			expect.objectContaining({ address: b.toSuiAddress(), checkAddressAliases: false }),
-		);
+	it('never asks a signer to sign in prepare()', async () => {
+		const { client, verifySignature } = mockClient([account]);
+		const spies = [ed, a, b].flatMap((k) => [
+			vi.spyOn(k, 'signTransaction'),
+			vi.spyOn(k, 'signPersonalMessage'),
+			vi.spyOn(k, 'sign'),
+		]);
+		await updateAddressAliases({ client, signer: ed, add: [a, b], remove: [account] }).prepare();
+		for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+		expect(verifySignature).not.toHaveBeenCalled();
 	});
 
 	it('skips and reports what is already added or already removed', async () => {
-		const { client, verifySignature } = mockClient([account, a.toSuiAddress()]);
+		const { client } = mockClient([account, a.toSuiAddress()]);
 		expect(
 			await updateAddressAliases({
 				client,
@@ -147,11 +149,6 @@ describe('updateAddressAliases', () => {
 			alreadyAdded: [a.toSuiAddress()],
 			alreadyRemoved: [expect.any(String)],
 		});
-		// a is already an alias and nothing is removed, so only b proves its key.
-		expect(verifySignature).toHaveBeenCalledTimes(1);
-		expect(verifySignature).toHaveBeenCalledWith(
-			expect.objectContaining({ address: b.toSuiAddress() }),
-		);
 	});
 
 	it('does nothing when a migration that removed the current signer’s key runs again', async () => {
@@ -171,7 +168,7 @@ describe('updateAddressAliases', () => {
 	});
 
 	it('resumes at remove when rerun after the add landed', async () => {
-		const { client, verifySignature, executeTransaction } = mockClient([account, a.toSuiAddress()]);
+		const { client, executeTransaction } = mockClient([account, a.toSuiAddress()]);
 		vi.spyOn(Transaction.prototype, 'build').mockResolvedValue(new Uint8Array([1, 2, 3]));
 		const update = updateAddressAliases({ client, signer: ed, add: [a], remove: [account] });
 		expect(await update.prepare()).toMatchObject({
@@ -179,70 +176,106 @@ describe('updateAddressAliases', () => {
 			alreadyAdded: [a.toSuiAddress()],
 			alreadyRemoved: [],
 		});
-		// a signs the removal, so it still proves its key first.
-		expect(verifySignature).toHaveBeenCalledWith(
-			expect.objectContaining({ address: a.toSuiAddress(), checkAddressAliases: false }),
-		);
 		expect(await steps(update.run())).toEqual(['remove']);
 		expect(executeTransaction).toHaveBeenCalledTimes(1);
 	});
 
-	it('uses a prepared plan once, then plans again from the chain', async () => {
-		const { client, verifySignature } = mockClient([account, a.toSuiAddress()]);
-		const read = vi.spyOn(client.core, 'getAddressAliases');
-		vi.spyOn(Transaction.prototype, 'build').mockResolvedValue(new Uint8Array([1, 2, 3]));
-		const update = updateAddressAliases({ client, signer: ed, add: [b] });
-
-		// prepare() then run() reads and proves once.
-		await update.prepare();
-		expect(await steps(update.run())).toEqual(['add']);
-		expect(read).toHaveBeenCalledTimes(1);
-		expect(verifySignature).toHaveBeenCalledTimes(1);
-
-		// A run dropped after its first step leaves nothing for the next run to replay.
-		await update.prepare();
-		await update.run().next();
-		read.mockClear();
-		expect(await steps(update.run())).toEqual(['add']);
-		expect(read).toHaveBeenCalledTimes(1);
-
-		// After a step method, run() reads the chain again too.
-		await update.prepare();
-		update.add();
-		read.mockClear();
-		await steps(update.run());
-		expect(read).toHaveBeenCalledTimes(1);
-	});
-
-	it('does not reuse a plan once a later prepare() starts, even if it throws', async () => {
+	it('plans again from the chain on every run()', async () => {
 		const { client } = mockClient([account]);
 		const read = vi.spyOn(client.core, 'getAddressAliases');
 		vi.spyOn(Transaction.prototype, 'build').mockResolvedValue(new Uint8Array([1, 2, 3]));
 		const update = updateAddressAliases({ client, signer: ed, add: [a] });
 		await update.prepare();
-		read.mockRejectedValueOnce(new Error('network down'));
-		await expect(update.prepare()).rejects.toThrow('network down');
-		read.mockClear();
 		expect(await steps(update.run())).toEqual(['add']);
-		expect(read).toHaveBeenCalledTimes(1);
+		expect(read).toHaveBeenCalledTimes(2);
+		// Step methods build from the latest plan.
+		expect(calls(update.add())).toEqual(['address_alias::add']);
 	});
 
-	it('clears the stored plan once run() executes a step', async () => {
+	it('adds by address and by public key', async () => {
+		const x = Ed25519Keypair.generate().toSuiAddress();
 		const { client } = mockClient([account]);
-		vi.spyOn(Transaction.prototype, 'build').mockResolvedValue(new Uint8Array([1, 2, 3]));
-		const update = updateAddressAliases({ client, signer: ed, add: [a] });
-		await update.prepare();
-		const run = update.run();
-		await run.next();
-		expect(() => update.add()).toThrow(/Call prepare\(\)/);
-		// A prepare() while the run is paused is stale once the run executes another step.
-		const two = updateAddressAliases({ client, signer: ed, add: [b], remove: [account] });
-		await two.prepare();
-		const paused = two.run();
-		await paused.next(); // add
-		await two.prepare();
-		await paused.next(); // remove
-		expect(() => two.add()).toThrow(/Call prepare\(\)/);
+		const update = updateAddressAliases({
+			client,
+			signer: ed,
+			add: [x.toUpperCase().replace('0X', '0x'), a.getPublicKey()],
+		});
+		expect(await update.prepare()).toMatchObject({
+			steps: [{ step: 'add', aliases: [x, a.toSuiAddress()], signer: ed }],
+			alreadyAdded: [],
+		});
+		// An address matches only itself; a key matches its own address.
+		expect(
+			await updateAddressAliases({
+				client: mockClient([account, x, a.toSuiAddress()]).client,
+				signer: ed,
+				add: [x, a.getPublicKey()],
+			}).prepare(),
+		).toEqual({ steps: [], alreadyAdded: [x, a.toSuiAddress()], alreadyRemoved: [] });
+	});
+
+	it('finds duplicates across signers, keys and addresses', () => {
+		const { client } = mockClient(null);
+		for (const add of [
+			[a, a.getPublicKey()],
+			[a.getPublicKey(), a.toSuiAddress()],
+			[a.toSuiAddress(), a],
+			[a.toSuiAddress(), a.toSuiAddress()],
+		]) {
+			expect(() => updateAddressAliases({ client, signer: ed, add })).toThrow(
+				/is in `add` more than once/,
+			);
+		}
+		for (const entry of [a.getPublicKey(), a.toSuiAddress()]) {
+			expect(() =>
+				updateAddressAliases({ client, signer: ed, add: [entry], remove: [a.toSuiAddress()] }),
+			).toThrow(/both/);
+		}
+		expect(() => updateAddressAliases({ client, signer: ed, add: ['0xnothex'] })).toThrow(
+			/Invalid address in `add`/,
+		);
+	});
+
+	it('has the first signer in `add` remove, after any addresses', async () => {
+		const x = Ed25519Keypair.generate().toSuiAddress();
+		const other = Ed25519Keypair.generate().toSuiAddress();
+		const { client } = mockClient([account, other]);
+		expect(
+			(
+				await updateAddressAliases({
+					client,
+					signer: ed,
+					add: [x, b.getPublicKey(), a],
+					remove: [other],
+				}).prepare()
+			).steps,
+		).toMatchObject([
+			{ step: 'add', aliases: [x, b.toSuiAddress(), a.toSuiAddress()], signer: ed },
+			{ step: 'remove', aliases: [other], signer: a },
+		]);
+	});
+
+	it('has the current signer remove when `add` has no signers', async () => {
+		const x = Ed25519Keypair.generate().toSuiAddress();
+		const other = Ed25519Keypair.generate().toSuiAddress();
+		const { client } = mockClient([account, other]);
+		expect(
+			(
+				await updateAddressAliases({
+					client,
+					signer: ed,
+					add: [x, a.getPublicKey()],
+					remove: [other],
+				}).prepare()
+			).steps,
+		).toMatchObject([
+			{ step: 'add', signer: ed },
+			{ step: 'remove', aliases: [other], signer: ed },
+		]);
+		// So it can't remove its own key.
+		expect(() =>
+			updateAddressAliases({ client, signer: ed, add: [x, a.getPublicKey()], remove: [account] }),
+		).toThrow(/needs a signer in `add`/);
 	});
 
 	it('removes with a new signer when the current signer is no longer an alias', async () => {
@@ -368,12 +401,7 @@ describe('updateAddressAliases', () => {
 		});
 	});
 
-	it('rejects a signer that signs with a different key than it reports', async () => {
-		const liar = new Mismatched(a, b);
-		await expect(
-			updateAddressAliases({ client: mockClient(null).client, signer: ed, add: [liar] }).prepare(),
-		).rejects.toThrow(/signed with the key for .* but reported the key for/);
-
+	it('rejects a current signer that signs with a different key than it reports', async () => {
 		// The current signer is checked before each transaction is submitted.
 		const { client, executeTransaction } = mockClient([account, a.toSuiAddress()]);
 		const current = new AccountSigner(new Mismatched(a, ed), { address: account });
@@ -394,7 +422,7 @@ describe('updateAddressAliases', () => {
 			/Can't read the public key of the current signer/,
 		);
 		expect(() => updateAddressAliases({ client, signer: ed, add: [noKey] })).toThrow(
-			/Can't read the public key of the signer to add/,
+			/Can't read the public key of the signer in `add`/,
 		);
 	});
 
@@ -463,6 +491,23 @@ describe('updateAddressAliases', () => {
 		expect(() =>
 			updateAddressAliases({ client: enabled, signer: zkSigner, remove: [current.toSuiAddress()] }),
 		).toThrow(/needs a signer in `add`/);
+		// A public key in `add` matches both forms too.
+		expect(() => updateAddressAliases({ client, signer: ed, add: [legacy, current] })).toThrow(
+			/is in `add` more than once/,
+		);
+		expect(
+			await updateAddressAliases({ client: enabled, signer: ed, add: [legacy] }).prepare(),
+		).toEqual({ steps: [], alreadyAdded: [current.toSuiAddress()], alreadyRemoved: [] });
+		// An address in `add` matches only that exact form.
+		expect(
+			(
+				await updateAddressAliases({
+					client: enabled,
+					signer: ed,
+					add: [legacy.toSuiAddress()],
+				}).prepare()
+			).steps,
+		).toMatchObject([{ step: 'add', aliases: [legacy.toSuiAddress()] }]);
 		// Already added reports the form that is in the set.
 		expect(
 			await updateAddressAliases({
@@ -473,12 +518,11 @@ describe('updateAddressAliases', () => {
 		).toEqual({ steps: [], alreadyAdded: [current.toSuiAddress()], alreadyRemoved: [] });
 	});
 
-	it('refuses a remove signed with a different key than the proof message', async () => {
+	it('refuses a remove signed with a different key than its signer reports', async () => {
 		const other = Ed25519Keypair.generate().toSuiAddress();
 		const { client, executeTransaction } = mockClient([account, other]);
-		// Signs the proof message with its reported key, then transactions with another key.
+		// Reports a's key and signs with b's.
 		const switcher = new Mismatched(a, b);
-		switcher.signPersonalMessage = (bytes) => a.signPersonalMessage(bytes);
 		vi.spyOn(Transaction.prototype, 'build').mockResolvedValue(new Uint8Array([1, 2, 3]));
 		const steps: string[] = [];
 		await expect(async () => {

@@ -32,7 +32,7 @@ const update = updateAddressAliases({
 	remove: [account], // retires the original key
 });
 
-const plan = await update.prepare(); // hybridSigner signs its personal message
+const plan = await update.prepare(); // reads the alias set; nothing is signed
 if (plan.alreadyRemoved.length > 0) {
 	throw new Error(`Not aliases, so not removed: ${plan.alreadyRemoved.join(', ')}`);
 }
@@ -47,41 +47,74 @@ const signer = hybridSigner.forAddress(account);
 ```
 
 `signer` signs for the account: its own key, or a current alias's signer from `forAddress(account)`.
-`add` takes signers, whose addresses are added; `remove` takes addresses. What's already done is
-skipped: a signer in `add` whose address is already an alias, and an address in `remove` that isn't
-one.
+`add` takes signers, public keys and addresses; a signer or public key adds its key's address.
+`remove` takes addresses. What's already done is skipped: an entry in `add` that's already an alias,
+and an address in `remove` that isn't one.
 
 An address in `remove` that isn't an alias is skipped, not an error, so a mistyped address or the
 wrong address form leaves the key you meant to retire in place. Call `prepare()` first and check
 `alreadyRemoved` (and `alreadyAdded`) before `run()`. An address an earlier run already removed is
 listed there too, so after the removal lands, a rerun guarded this way stops at that check.
 
-`prepare()` reads the alias set and returns the plan. `run()` signs, executes and waits for each
-step. It uses the plan from `prepare()` if nothing has used it yet; otherwise it plans again from
-the alias set. After a failure, call `run()` again, on the same update or a new one with the same
-options, and it finishes what's left. After a success, `run()` on its own does nothing, while the
-guarded examples on this page stop at their `alreadyRemoved` check. Once `run()` executes a step,
-the step methods throw until you call `prepare()` again.
+`prepare()` only reads the alias set and returns the plan; it never asks anyone to sign. `run()`
+plans again from the alias set each time, then signs, executes and waits for each step. After a
+failure, call `run()` again, on the same update or a new one with the same options, and it finishes
+what's left. After a success, `run()` on its own does nothing.
 
 ## Signing order
 
-| Order | What                                                               | Signed by                                                                                        |
-| ----- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
-| 1     | Personal message `Verify <alias> as an address alias of <account>` | each signer in `add` that isn't an alias yet, and the first signer in `add` if it signs `remove` |
-| 2     | `enable` transaction, if the account has no alias set yet          | `signer`                                                                                         |
-| 3     | `add` transaction                                                  | `signer`                                                                                         |
-| 4     | `remove` transaction                                               | the first signer in `add`, or `signer` if `add` is empty                                         |
+| Order | Transaction                                   | Signed by                                                      |
+| ----- | --------------------------------------------- | -------------------------------------------------------------- |
+| 1     | `enable`, if the account has no alias set yet | `signer`                                                       |
+| 2     | `add`                                         | `signer`                                                       |
+| 3     | `remove`                                      | the first signer in `add`, or `signer` if `add` has no signers |
 
-Every transaction is signed by a key that is still an alias after it executes. So a signer in `add`
-can't also be in `remove`, and without new signers, `remove` can't include `signer`'s own key. A
+Every transaction is signed by a key that is still an alias after it executes. So nothing in `add`
+can also be in `remove`, and with no signer in `add`, `remove` can't include `signer`'s own key. A
 signer is identified by the key it signs with, not by `toSuiAddress()`.
+
+## How a new key is checked
+
+The new key proves itself by signing `remove`. Before submitting each transaction, `run()` checks
+that the signature was made with the key its signer reported, so a signer that signs with a
+different key is caught before `remove` is submitted. A signature that doesn't verify, or a scheme
+validators don't accept, makes `remove` fail on chain instead. Either way `add` has landed but
+`remove` hasn't, and the current key is still an alias, so nothing is locked out: the account has an
+extra alias, which `signer` can remove.
+
+Because the new key doesn't sign anything until `remove`, `add` also accepts a public key or an
+address, for a member whose key isn't available here.
+
+## Add a member by address
+
+The account's current signer can add another key's address, and that key then signs for the account
+through `forAddress`.
+
+```typescript
+import { updateAddressAliases } from '@mysten/sui/aliases';
+import type { Signer } from '@mysten/sui/cryptography';
+import type { SuiGrpcClient } from '@mysten/sui/grpc';
+
+declare const client: SuiGrpcClient, accountSigner: Signer, memberAddress: string;
+
+for await (const { step, digest } of updateAddressAliases({
+	client,
+	signer: accountSigner,
+	add: [memberAddress],
+}).run()) {
+	console.log(step, digest);
+}
+
+// Later, wherever the member's key is:
+declare const memberSigner: Signer;
+const signer = memberSigner.forAddress(accountSigner.toSuiAddress());
+```
 
 ## Sign with a wallet
 
 Pass dApp Kit's `CurrentAccountSigner` as `signer`, as it is rather than through `forAddress`, since
 the wallet already reports the account. Then call `run()`. It asks the wallet to sign each
-transaction, executes it through `client`, and checks that each signature was made with the key the
-signer reported.
+transaction and executes it through `client`.
 
 ```typescript
 import { updateAddressAliases } from '@mysten/sui/aliases';
@@ -101,7 +134,7 @@ const update = updateAddressAliases({
 	remove: [wallet.getPublicKey().toSuiAddress()],
 });
 
-const plan = await update.prepare(); // hybridSigner signs its personal message
+const plan = await update.prepare();
 if (plan.alreadyRemoved.length > 0) {
 	throw new Error(`Not aliases, so not removed: ${plan.alreadyRemoved.join(', ')}`);
 }
@@ -112,19 +145,19 @@ for await (const { step, digest } of update.run()) {
 }
 ```
 
-The wallet applies its own policy to `0x2::address_alias` calls and may refuse them.
+The wallet must report the key it actually signs with; otherwise `run()`'s key check rejects the
+signature before submitting. Wallets may also block `0x2::address_alias` calls from dApps.
 
 Once an account has aliases, its address is no longer any one key's address. In later updates,
 identify a key by its own address, for example `signer.getPublicKey().toSuiAddress()`.
 
-### Execute through the wallet
+### Submit the steps yourself
 
-If your dApp must execute through `dAppKit.signAndExecuteTransaction`, call `prepare()` and submit
-each step yourself. `prepare()` returns the `steps` to run, plus the skipped addresses in
-`alreadyAdded` and `alreadyRemoved`, and `enable()`, `add()` and `remove()` return each step's
-transaction. Transactions that call `0x2::address_alias` are
-[restricted](/sui/transactions/reference#restricted-move-calls), so allow them when you build or
-serialize them.
+A wallet building its own flow, or a dApp that must execute through
+`dAppKit.signAndExecuteTransaction`, can call `prepare()` and submit each step through its own path.
+`enable()`, `add()` and `remove()` build each step's transaction from the latest `prepare()`. They
+call [restricted](/sui/transactions/reference#restricted-move-calls) Move functions, so build or
+serialize them with `restrictedMoveCalls: []`.
 
 ```typescript
 const wallet = new CurrentAccountSigner(dAppKit);
@@ -141,11 +174,10 @@ async function execute(signer: Signer, bytes: Uint8Array) {
 	return client.core.executeTransaction({ transaction: bytes, signatures: [signature] });
 }
 
-const { steps, alreadyRemoved } = await update.prepare(); // hybridSigner signs its message
+const { steps, alreadyRemoved } = await update.prepare();
 if (alreadyRemoved.length > 0) throw new Error(`Not aliases: ${alreadyRemoved.join(', ')}`);
 for (const { step, signer } of steps) {
 	const transaction = update[step]();
-	// Allow the alias calls for this transaction only.
 	const options = { client, restrictedMoveCalls: [] };
 	const result =
 		signer === wallet
@@ -170,9 +202,6 @@ one key and signs with another could remove the key it signs with. Use `run()` w
   account.
 - An account has at most 8 aliases. The limit counts the current aliases plus the new ones being
   added, before any removals.
-- The personal message proves a new signer controls its key, but not that validators accept its
-  signature scheme or that it can sign transactions. The new key is only proven onchain when it
-  signs the `remove` step. If it can't, the removal fails and the old key stays.
 
-Invalid input, a current signer that isn't an alias, a signer whose signatures don't match its
-reported key or don't verify, and failed transactions throw `AddressAliasError`.
+Invalid input, a current signer that isn't an alias, a signer whose signature doesn't match its
+reported key, and failed transactions throw `AddressAliasError`.

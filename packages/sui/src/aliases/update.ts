@@ -23,8 +23,11 @@ export interface UpdateAddressAliasesOptions {
 	 * or a current alias's signer from `forAddress(account)`.
 	 */
 	signer: Signer;
-	/** Signers whose addresses become aliases of the account. */
-	add?: Signer[];
+	/**
+	 * Members to add to the account's alias set: a signer or public key adds its key's address, and
+	 * a string adds that address. The first signer here signs `remove`.
+	 */
+	add?: (Signer | PublicKey | string)[];
 	/**
 	 * Addresses to take out of the account's alias set. One that isn't an alias (a mistyped address,
 	 * or the wrong address form) is skipped, not an error, and `run()` doesn't report it: call
@@ -49,7 +52,7 @@ export interface AddressAliasStepResult {
 export interface AddressAliasPlan {
 	/** The transactions to run, in order. Empty when there's nothing left to do. */
 	steps: AddressAliasStep[];
-	/** Aliases that signers in `add` already have in the set, so aren't added again. */
+	/** Addresses in the set that entries in `add` already match, so aren't added again. */
 	alreadyAdded: string[];
 	/** Addresses in `remove` that aren't aliases, so aren't removed. */
 	alreadyRemoved: string[];
@@ -57,9 +60,8 @@ export interface AddressAliasPlan {
 
 export interface AddressAliasUpdate {
 	/**
-	 * Reads the account's alias set and plans what's left to do against it. Each signer in `add`
-	 * that isn't an alias yet, and the first signer in `add` if it signs `remove`, first signs a
-	 * personal message.
+	 * Reads the account's alias set and plans what's left to do against it. It doesn't ask any
+	 * signer to sign. The step methods build their transactions from the latest plan.
 	 */
 	prepare(options?: { signal?: AbortSignal }): Promise<AddressAliasPlan>;
 	/** The `enable` transaction, signed by the current signer. */
@@ -69,11 +71,9 @@ export interface AddressAliasUpdate {
 	/** The `remove` transaction, signed by its step's `signer`. */
 	remove(): Transaction;
 	/**
-	 * Signs, executes and waits for each step, yielding after each one. Before submitting, it checks
-	 * that each signature was made with the key its signer reported. It uses the plan from the last
-	 * `prepare()` if no step method or earlier `run()` has used it; otherwise it plans again from
-	 * the chain, so calling it again finishes an update that stopped partway. Each executed step
-	 * clears the stored plan, so the step methods need a new `prepare()` after that.
+	 * Plans from the chain with `prepare()`, then signs, executes and waits for each step, yielding
+	 * after each one. Before submitting, it checks that each signature was made with the key its
+	 * signer reported. Calling it again finishes an update that stopped partway, or does nothing.
 	 */
 	run(options?: { signal?: AbortSignal }): AsyncGenerator<AddressAliasStepResult>;
 }
@@ -106,26 +106,56 @@ function checkSignedWith(signature: string, expected: PublicKey, role: string) {
 	}
 }
 
+interface Member {
+	/** The address `add` puts in the set. */
+	address: string;
+	/** Absent for an address. Matching by key covers both zkLogin address forms. */
+	publicKey?: PublicKey;
+	signer?: Signer;
+}
+
+function memberOf(entry: Signer | PublicKey | string): Member {
+	if (typeof entry === 'string') {
+		const address = normalizeSuiAddress(entry);
+		if (!entry || !isValidSuiAddress(address)) {
+			throw new AddressAliasError(`Invalid address in \`add\`: ${entry}`);
+		}
+		return { address };
+	}
+	if ('getPublicKey' in entry) {
+		const publicKey = publicKeyOf(entry, 'signer in `add`');
+		return { address: publicKey.toSuiAddress(), publicKey, signer: entry };
+	}
+	return { address: entry.toSuiAddress(), publicKey: entry };
+}
+
+function matches(member: Member, address: string) {
+	return member.publicKey ? member.publicKey.verifyAddress(address) : member.address === address;
+}
+
+function sameMember(a: Member, b: Member) {
+	if (a.publicKey && b.publicKey)
+		return a.publicKey.toSuiPublicKey() === b.publicKey.toSuiPublicKey();
+	return a.publicKey ? matches(a, b.address) : matches(b, a.address);
+}
+
 /**
- * Adds the addresses of the signers in `add` to an account's alias set, then removes the addresses
- * in `remove`, over up to three transactions: `enable` (only when the account has no alias set
- * yet), `add` and `remove`. It skips what's already done: a signer in `add` whose address is
- * already an alias, and an address in `remove` that isn't one. Running it again after a partial
- * failure finishes the update, and after success does nothing.
+ * Adds members to an account's alias set, then removes addresses from it, over up to three
+ * transactions: `enable` (only when the account has no alias set yet), `add` and `remove`. It skips
+ * what's already done: an entry in `add` that's already an alias, and an address in `remove` that
+ * isn't one. Running it again after a partial failure finishes the update, and after success does
+ * nothing.
  *
- * Every transaction is signed by a key that is still an alias after it executes. `enable` and
- * `add` are signed by `signer`, and `remove` by the first signer in `add`, or by `signer` when
- * `add` is empty. Signers are identified by their signing key, not `toSuiAddress()`.
+ * Every transaction is signed by a key that is still an alias after it executes. `enable` and `add`
+ * are signed by `signer`, and `remove` by the first signer in `add`, or by `signer` when `add` has
+ * no signers. Signers are identified by their signing key, not `toSuiAddress()`.
  */
 export function updateAddressAliases(options: UpdateAddressAliasesOptions): AddressAliasUpdate {
 	const { client, signer } = options;
 	const currentKey = publicKeyOf(signer, 'current signer');
 	// The sender. `signer` may sign with an alias's key, so this isn't its signing address.
 	const address = normalizeSuiAddress(signer.toSuiAddress());
-	const newSigners = (options.add ?? []).map((s) => {
-		const publicKey = publicKeyOf(s, 'signer to add');
-		return { signer: s, publicKey, alias: publicKey.toSuiAddress() };
-	});
+	const members = (options.add ?? []).map(memberOf);
 	const toRemove = (options.remove ?? []).map((a) => {
 		const normalized = normalizeSuiAddress(a);
 		if (!a || !isValidSuiAddress(normalized)) {
@@ -134,66 +164,59 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 		return normalized;
 	});
 
-	if (newSigners.length === 0 && toRemove.length === 0) {
-		throw new AddressAliasError('Pass at least one signer in `add` or address in `remove`');
+	if (members.length === 0 && toRemove.length === 0) {
+		throw new AddressAliasError('Pass at least one entry in `add` or `remove`');
 	}
 	const duplicate = toRemove.find((a, i) => toRemove.indexOf(a) !== i);
 	if (duplicate) throw new AddressAliasError(`${duplicate} is in \`remove\` more than once`);
-	// Compared by key, not address: a zkLogin key has two address forms.
-	const seen = new Set<string>();
-	for (const { alias, publicKey } of newSigners) {
-		const key = publicKey.toSuiPublicKey();
-		if (seen.has(key)) throw new AddressAliasError(`${alias} is in \`add\` more than once`);
-		if (toRemove.some((a) => publicKey.verifyAddress(a))) {
-			throw new AddressAliasError(`${alias} is in both \`add\` and \`remove\``);
+	members.forEach((member, i) => {
+		if (members.slice(0, i).some((m) => sameMember(m, member))) {
+			throw new AddressAliasError(`${member.address} is in \`add\` more than once`);
 		}
-		seen.add(key);
-	}
-	// Every transaction is signed by a key that is still an alias after it executes. The first new
-	// signer signs `remove` (and isn't in `remove`, checked above); without one, the current signer
-	// does, so it can't remove itself. `verifyAddress` matches both zkLogin address forms.
-	if (newSigners.length === 0 && toRemove.some((a) => currentKey.verifyAddress(a))) {
+		if (toRemove.some((a) => matches(member, a))) {
+			throw new AddressAliasError(`${member.address} is in both \`add\` and \`remove\``);
+		}
+	});
+	// Every transaction is signed by a key that is still an alias after it executes. The first
+	// signer in `add` signs `remove`, and isn't in `remove` (checked above). Without one, the current
+	// signer does, so it can't remove itself. `verifyAddress` matches both zkLogin address forms.
+	const firstSigner = members.find((m) => m.signer);
+	if (!firstSigner && toRemove.some((a) => currentKey.verifyAddress(a))) {
 		throw new AddressAliasError(
 			`Removing ${currentKey.toSuiAddress()}, the current signer's signing address, needs a signer in \`add\` to sign the removal`,
 		);
 	}
-	const remover = newSigners[0] ?? { signer, publicKey: currentKey };
+	const current = { signer, publicKey: currentKey };
+	const remover = firstSigner
+		? { signer: firstSigner.signer!, publicKey: firstSigner.publicKey! }
+		: current;
 
-	// The last `prepare()`'s plan, for the step methods.
+	// The latest plan, for the step methods.
 	let steps: AddressAliasStep[] | undefined;
-	// Whether `run()` may use `steps`: only until a step method or a run has used them.
-	let unused = false;
 	let objectId: string | undefined;
 
 	async function prepare({ signal }: { signal?: AbortSignal } = {}): Promise<AddressAliasPlan> {
-		// A plan from an earlier `prepare()` is stale once a new one starts, even if this one throws.
-		unused = false;
 		// Read for the alias set's object ID and whether `enable` is needed. The other checks only
 		// turn would-be Move aborts and signature failures into clearer errors.
 		const { addressAliases } = await client.core.getAddressAliases({ address, signal });
-		objectId = addressAliases.objectId;
 		const aliases = addressAliases.aliases.map((a) => normalizeSuiAddress(a));
 
 		// What's already done is skipped, so running an update again finishes it or does nothing.
-		const isAlias = (key: PublicKey) => aliases.some((a) => key.verifyAddress(a));
-		const toAdd = newSigners.filter(({ publicKey }) => !isAlias(publicKey));
+		const toAdd = members.filter((m) => !aliases.some((a) => matches(m, a)));
 		const removing = toRemove.filter((a) => aliases.includes(a));
 
-		const current = { signer, publicKey: currentKey };
 		const planned: AddressAliasStep[] = [];
 		if (toAdd.length > 0) {
-			planned.push({ step: 'add', aliases: toAdd.map(({ alias }) => alias), ...current });
+			planned.push({ step: 'add', aliases: toAdd.map((m) => m.address), ...current });
 		}
-		if (removing.length > 0) {
-			const { signer: s, publicKey } = remover;
-			planned.push({ step: 'remove', aliases: removing, signer: s, publicKey });
-		}
+		if (removing.length > 0) planned.push({ step: 'remove', aliases: removing, ...remover });
 		if (!addressAliases.enabled && planned.length > 0) {
 			planned.unshift({ step: 'enable', ...current });
 		}
 
 		// Signers are only checked for the steps they sign, so a finished update can run again.
-		if (planned.some((s) => s.signer === signer) && !isAlias(currentKey)) {
+		const currentSigns = planned.some((s) => s.publicKey === currentKey);
+		if (currentSigns && !aliases.some((a) => currentKey.verifyAddress(a))) {
 			throw new AddressAliasError(
 				addressAliases.enabled
 					? `The current signer's key (${currentKey.toSuiAddress()}) is not an alias of ${address}`
@@ -206,38 +229,13 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 			);
 		}
 
-		// Signers in `add` that aren't aliases yet, and the first one if it signs `remove`, prove
-		// their key.
-		const proving = newSigners.filter(
-			(s) => toAdd.includes(s) || (removing.length > 0 && s === remover),
-		);
-		for (const { signer: s, publicKey, alias } of proving) {
-			const message = new TextEncoder().encode(`Verify ${alias} as an address alias of ${address}`);
-			const { signature } = await s.signPersonalMessage(message);
-			// The checks used the reported key, so it must be the key that signs.
-			checkSignedWith(signature, publicKey, `signer in \`add\` (${alias})`);
-			// Check the key against its own address, not the account's alias set.
-			const result = await client.core.verifySignature({
-				personalMessage: message,
-				signature,
-				address: alias,
-				checkAddressAliases: false,
-				signal,
-			});
-			if (!result.valid) {
-				throw new AddressAliasError(
-					`The signer for ${alias} can't sign for its address: ${result.reason ?? 'invalid signature'}`,
-				);
-			}
-		}
-
+		objectId = addressAliases.objectId;
 		steps = planned;
-		unused = true;
 		return {
 			steps,
-			alreadyAdded: newSigners
-				.filter((s) => !toAdd.includes(s))
-				.map(({ publicKey }) => aliases.find((a) => publicKey.verifyAddress(a))!),
+			alreadyAdded: members
+				.filter((m) => !toAdd.includes(m))
+				.map((m) => aliases.find((a) => matches(m, a))!),
 			alreadyRemoved: toRemove.filter((a) => !removing.includes(a)),
 		};
 	}
@@ -246,10 +244,8 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 		if (!steps) throw new AddressAliasError(`Call prepare() before ${step}()`);
 		const found = steps.find((s) => s.step === step);
 		if (!found) throw new AddressAliasError(`This update has no ${step} step`);
-		unused = false;
 		return found;
 	}
-
 	function build(step: AddressAliasStep) {
 		const tx = new Transaction();
 		tx.setSender(address);
@@ -270,9 +266,7 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 	}
 
 	async function* run({ signal }: { signal?: AbortSignal } = {}) {
-		const planned = unused ? steps! : (await prepare({ signal })).steps;
-		unused = false;
-		for (const planStep of planned) {
+		for (const planStep of (await prepare({ signal })).steps) {
 			const { step, signer: stepSigner, publicKey } = planStep;
 			// `build()` takes no signal, so check it before building and signing.
 			signal?.throwIfAborted();
@@ -289,10 +283,6 @@ export function updateAddressAliases(options: UpdateAddressAliasesOptions): Addr
 				include: { effects: true },
 				signal,
 			});
-			// The chain has moved on, so any stored plan, including one a prepare() made while this
-			// run was paused, is stale.
-			steps = undefined;
-			unused = false;
 			if (result.FailedTransaction) {
 				throw new AddressAliasError(
 					`The ${step} transaction ${result.FailedTransaction.digest} failed: ${result.FailedTransaction.status.error?.message}`,
