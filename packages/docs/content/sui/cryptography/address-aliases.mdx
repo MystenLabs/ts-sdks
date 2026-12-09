@@ -46,6 +46,8 @@ zkLogin address forms of its key, while an address matches only itself.
 
 `currentSigner` signs for the account now: its `toSuiAddress()` is the account, and its key must be
 a current alias. Pass the account's own key, or a current alias's signer from `forAddress(account)`.
+Once the account's key has been rotated, always pass `signer.forAddress(account)`: the alias's own
+signer would enable aliases on its own address instead, which can't be undone.
 
 `run()` reads the alias set, plans the steps, then signs, executes and waits for each one. When the
 alias set already matches, it does nothing. It throws before asking anyone to sign when the options
@@ -53,11 +55,11 @@ or the account's alias set don't allow the update.
 
 ## Signing order
 
-| Order | Transaction                                   | Signed by                                                |
-| ----- | --------------------------------------------- | -------------------------------------------------------- |
-| 1     | `enable`, if the account has no alias set yet | `currentSigner`                                          |
-| 2     | `add`                                         | `currentSigner`                                          |
-| 3     | `remove`                                      | `newSigner`, or `currentSigner` if it stays in `aliases` |
+| Order | Transaction                                   | Signed by                                                   |
+| ----- | --------------------------------------------- | ----------------------------------------------------------- |
+| 1     | `enable`, if the account has no alias set yet | `currentSigner`                                             |
+| 2     | `add`                                         | `currentSigner`                                             |
+| 3     | `remove`                                      | `newSigner`, or `currentSigner` if no `newSigner` is passed |
 
 Every transaction is signed by a key that is still an alias after it executes. So `newSigner` must
 be in `aliases`, and removing `currentSigner`'s own key needs a `newSigner`. A signer is identified
@@ -99,10 +101,10 @@ const signer = memberSigner.forAddress(accountSigner.toSuiAddress());
 
 ## Sign with a wallet
 
-Pass dApp Kit's `CurrentAccountSigner` as `currentSigner`, as it is rather than through
-`forAddress`, since the wallet already reports the account. Then call `run()`. It asks the wallet to
-sign each transaction and executes it through `client`. Accounts that already sign through an alias
-need `@mysten/dapp-kit-core` 2.0.5 or later.
+Pass dApp Kit's `CurrentAccountSigner` as `currentSigner` directly; don't wrap it with `forAddress`,
+since the wallet already reports the account. Then call `run()`. It asks the wallet to sign each
+transaction and executes it through `client`. Accounts that already sign through an alias need
+`@mysten/dapp-kit-core` 2.0.5 or later.
 
 ```typescript
 import { setAddressAliases } from '@mysten/sui/aliases';
@@ -185,10 +187,11 @@ the key it signs with. In a dApp, use `run()` when you can.
 - Leaving the account's own address out of `aliases` retires its original key: it can no longer sign
   for the account.
 - An account has at most 8 aliases. The limit counts the current aliases plus the new ones being
-  added, before any removals.
+  added, before any removals. To replace more aliases than that allows, call `setAddressAliases`
+  with a smaller set first.
 
-`AddressAliasError` covers invalid input, a signer whose public key can't be read, unexpected alias
-state, a signature made with a different key than its signer reported, a failed transaction, and a
-wait that fails or is aborted after a step executed (with the original error as its `cause`). Other
-errors, from the signer, the transport, building a transaction or a `signal` aborted before that
-wait, pass through as they are.
+`AddressAliasError` is thrown for invalid options, a signer whose public key can't be read, an alias
+set that doesn't allow the update, a step method called without that step planned, a signature made
+with an unexpected key, a failed transaction, or a wait that fails or is aborted after a step
+executed (`cause` holds the original error). Errors from the signer, the transport, building a
+transaction or a `signal` aborted before that wait pass through.

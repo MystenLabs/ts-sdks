@@ -11,7 +11,7 @@ import { Ed25519Keypair } from '../../../src/keypairs/ed25519/index.js';
 import { MLDSA65Keypair } from '../../../src/keypairs/mldsa65/index.js';
 import { MultiSigPublicKey, MultiSigSigner } from '../../../src/multisig/index.js';
 import { Transaction } from '../../../src/transactions/index.js';
-import { toZkLoginPublicIdentifier } from '../../../src/zklogin/index.js';
+import { toZkLoginPublicIdentifier, ZkLoginSigner } from '../../../src/zklogin/index.js';
 
 const OBJECT_ID = '0x' + 'ab'.repeat(32);
 
@@ -358,6 +358,61 @@ describe('setAddressAliases', () => {
 		expect(signing.map((s) => s.mock.calls.length)).toEqual([2, 1]);
 		expect(executeTransaction).toHaveBeenCalledTimes(3);
 		expect(client.core.waitForTransaction).toHaveBeenCalledTimes(3);
+	});
+
+	it('runs a removal by a new signer listed by address', async () => {
+		const { client, executeTransaction } = mockClient([account]);
+		mockBuild();
+		const update = setAddressAliases({
+			client,
+			aliases: [a.toSuiAddress()],
+			currentSigner: ed,
+			newSigner: a,
+		});
+		expect(await stepsOf(update.run())).toEqual(['add', 'remove']);
+		expect(executeTransaction).toHaveBeenCalledTimes(2);
+	});
+
+	it('runs a removal by a zkLogin new signer whose other address form is listed', async () => {
+		// A short seed, so the legacy and current address forms differ.
+		const inputs = {
+			addressSeed: '12345',
+			headerBase64: 'eyJhbGciOiJSUzI1NiJ9',
+			issBase64Details: {
+				indexMod4: 1,
+				value: 'yJpc3MiOiJodHRwczovL2FjY291bnRzLmdvb2dsZS5jb20iLC',
+			},
+			proofPoints: {
+				a: ['1', '2', '1'],
+				b: [
+					['1', '2'],
+					['3', '4'],
+					['1', '0'],
+				],
+				c: ['1', '2', '1'],
+			},
+		};
+		const zkSigner = (legacyAddress: boolean) =>
+			new ZkLoginSigner({
+				ephemeralSigner: Ed25519Keypair.generate(),
+				maxEpoch: 10,
+				inputs,
+				legacyAddress,
+			});
+		const legacy = zkSigner(true);
+		const currentForm = zkSigner(false).toSuiAddress();
+		expect(legacy.toSuiAddress()).not.toBe(currentForm);
+
+		const { client, executeTransaction } = mockClient([account, currentForm]);
+		mockBuild();
+		const update = setAddressAliases({
+			client,
+			aliases: [currentForm],
+			currentSigner: ed,
+			newSigner: legacy,
+		});
+		expect(await stepsOf(update.run())).toEqual(['remove']);
+		expect(executeTransaction).toHaveBeenCalledTimes(1);
 	});
 
 	it('accepts a multisig new signer', async () => {

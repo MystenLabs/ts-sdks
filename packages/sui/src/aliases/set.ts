@@ -134,7 +134,8 @@ function hasKey(entry: Entry, key: PublicKey) {
  * the account's alias set or the options don't allow the update.
  *
  * Every transaction is signed by a key that is still an alias after it executes: `enable` and `add`
- * by `currentSigner`, and `remove` by `newSigner`, or `currentSigner` when it stays in the set.
+ * by `currentSigner`, and `remove` by `newSigner`, or `currentSigner` if no `newSigner` is passed
+ * (its key must then be in `aliases`).
  */
 export function setAddressAliases(options: SetAddressAliasesOptions): AddressAliasUpdate {
 	const { client, currentSigner, newSigner } = options;
@@ -181,8 +182,9 @@ export function setAddressAliases(options: SetAddressAliasesOptions): AddressAli
 		if (toRemove.length > 0) steps.push({ step: 'remove', aliases: toRemove, ...remover });
 		if (!addressAliases.enabled && steps.length > 0) steps.unshift({ step: 'enable', ...current });
 
-		// Every transaction is signed by a key that is still an alias after it executes.
-		if (toRemove.length > 0 && !entries.some((e) => hasKey(e, remover.publicKey))) {
+		// Every transaction is signed by a key that is still an alias after it executes. A `newSigner`
+		// was checked to be in `aliases` above.
+		if (toRemove.length > 0 && !newSigner && !entries.some((e) => hasKey(e, currentKey))) {
 			throw new AddressAliasError(
 				`The current signer's key (${currentKey.toSuiAddress()}) isn't in \`aliases\`, so pass a \`newSigner\` from \`aliases\` to sign the removal`,
 			);
@@ -200,7 +202,7 @@ export function setAddressAliases(options: SetAddressAliasesOptions): AddressAli
 		// `add` runs before `remove`, and the limit applies to each transaction.
 		if (set.length + toAdd.length > MAX_ALIASES) {
 			throw new AddressAliasError(
-				`Adding ${toAdd.length} aliases before removing ${toRemove.length} would give ${account} more than ${MAX_ALIASES}; remove some first`,
+				`Adding ${toAdd.length} aliases before removing ${toRemove.length} would give ${account} more than ${MAX_ALIASES}; set a smaller alias set first, then add the rest`,
 			);
 		}
 
