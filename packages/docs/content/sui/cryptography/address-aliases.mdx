@@ -1,23 +1,23 @@
 ---
 title: Updating Address Aliases
-description: Add and remove the addresses that can sign for an account, such as a post-quantum key
+description: Set the addresses that can sign for an account, such as a post-quantum key
 keywords:
   - address aliases
-  - updateAddressAliases
+  - setAddressAliases
   - key rotation
   - post-quantum
   - ML-DSA-65
 ---
 
 An account's address aliases are the addresses whose signatures are accepted for it (see
-[Address aliases](/sui/cryptography#address-aliases)). `updateAddressAliases` from
-`@mysten/sui/aliases` adds and removes aliases, for example to move an Ed25519 account to a
+[Address aliases](/sui/cryptography#address-aliases)). `setAddressAliases` from
+`@mysten/sui/aliases` sets an account's aliases, for example to move an Ed25519 account to a
 post-quantum ML-DSA-65 key without changing its address.
 
-## Run an update with a signer
+## Set the aliases with a signer
 
 ```typescript
-import { updateAddressAliases } from '@mysten/sui/aliases';
+import { setAddressAliases } from '@mysten/sui/aliases';
 import type { SuiGrpcClient } from '@mysten/sui/grpc';
 import type { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519';
 import type { MLDSA65Keypair } from '@mysten/sui/keypairs/mldsa65';
@@ -25,11 +25,11 @@ import type { MLDSA65Keypair } from '@mysten/sui/keypairs/mldsa65';
 declare const client: SuiGrpcClient, ed25519Keypair: Ed25519Keypair, mldsa65Keypair: MLDSA65Keypair;
 
 const account = ed25519Keypair.toSuiAddress();
-const update = updateAddressAliases({
+const update = setAddressAliases({
 	client,
-	signer: ed25519Keypair, // signs for the account now
-	add: [mldsa65Keypair], // becomes an alias, and signs the removal
-	remove: [account], // retires the original key
+	aliases: [mldsa65Keypair.getPublicKey()], // every alias the account should have
+	currentSigner: ed25519Keypair, // a current alias
+	newSigner: mldsa65Keypair, // signs the removal of the original key
 });
 
 for await (const { step, digest } of update.run()) {
@@ -40,28 +40,28 @@ for await (const { step, digest } of update.run()) {
 const signer = mldsa65Keypair.forAddress(account);
 ```
 
-`signer` signs for the account: its own key, or a current alias's signer from `forAddress(account)`.
-`add` takes signers, public keys and addresses; a signer or public key adds its key's address. An
-address is matched exactly, so the other zkLogin address form of an existing alias is added as a new
-alias; pass the public key to match both forms. `remove` takes addresses. What's already done is
-skipped: an entry in `add` that's already an alias, and an address in `remove` that isn't one. A
-skipped removal isn't an error, so check `client.getAddressAliases()` if you need to know.
+`aliases` is the whole set the account should end up with: current aliases that aren't listed are
+removed, so list every key that should keep signing for the account. A public key matches both
+zkLogin address forms of its key, while an address matches only itself.
 
-`run()` reads the alias set and plans on its own each time, then signs, executes and waits for each
-step. After a failure, call `run()` again, on the same update or a new one with the same options,
-and it finishes what's left. After a success, `run()` has nothing left to do.
+`currentSigner` signs for the account now: its `toSuiAddress()` is the account, and its key must be
+a current alias. Pass the account's own key, or a current alias's signer from `forAddress(account)`.
+
+`run()` reads the alias set, plans the steps, then signs, executes and waits for each one. When the
+alias set already matches, it does nothing. It throws before asking anyone to sign when the options
+or the account's alias set don't allow the update.
 
 ## Signing order
 
-| Order | Transaction                                   | Signed by                                                      |
-| ----- | --------------------------------------------- | -------------------------------------------------------------- |
-| 1     | `enable`, if the account has no alias set yet | `signer`                                                       |
-| 2     | `add`                                         | `signer`                                                       |
-| 3     | `remove`                                      | the first signer in `add`, or `signer` if `add` has no signers |
+| Order | Transaction                                   | Signed by                                                |
+| ----- | --------------------------------------------- | -------------------------------------------------------- |
+| 1     | `enable`, if the account has no alias set yet | `currentSigner`                                          |
+| 2     | `add`                                         | `currentSigner`                                          |
+| 3     | `remove`                                      | `newSigner`, or `currentSigner` if it stays in `aliases` |
 
-Every transaction is signed by a key that is still an alias after it executes. So nothing in `add`
-can also be in `remove`, and with no signer in `add`, `remove` can't include `signer`'s own key. A
-signer is identified by the key it signs with, not by `toSuiAddress()`.
+Every transaction is signed by a key that is still an alias after it executes. So `newSigner` must
+be in `aliases`, and removing `currentSigner`'s own key needs a `newSigner`. A signer is identified
+by the key it signs with, not by `toSuiAddress()`.
 
 ## How a new key is checked
 
@@ -70,27 +70,24 @@ that the signature was made with the key its signer reported, so a signer that s
 different key is caught before `remove` is submitted. A signature that doesn't verify, or a scheme
 validators don't accept, is rejected by validators when `remove` is submitted. Either way `add` has
 landed but `remove` hasn't, and the current key is still an alias, so nothing is locked out: the
-account has an extra alias, which `signer` can remove.
-
-Because the new key doesn't sign anything until `remove`, `add` also accepts a public key or an
-address, for a member whose key isn't available here.
+account has an extra alias, which `currentSigner` can remove.
 
 ## Add a member by address
 
-The account's current signer can add another key's address, and that key then signs for the account
-through `forAddress`.
+To add a key whose signer isn't available here, list its address with the current aliases. That key
+then signs for the account through `forAddress`.
 
 ```typescript
-import { updateAddressAliases } from '@mysten/sui/aliases';
+import { setAddressAliases } from '@mysten/sui/aliases';
 import type { Signer } from '@mysten/sui/cryptography';
 import type { SuiGrpcClient } from '@mysten/sui/grpc';
 
 declare const client: SuiGrpcClient, accountSigner: Signer, memberAddress: string;
 
-for await (const { step, digest } of updateAddressAliases({
+for await (const { step, digest } of setAddressAliases({
 	client,
-	signer: accountSigner,
-	add: [memberAddress],
+	aliases: [accountSigner.getPublicKey(), memberAddress],
+	currentSigner: accountSigner,
 }).run()) {
 	console.log(step, digest);
 }
@@ -102,13 +99,13 @@ const signer = memberSigner.forAddress(accountSigner.toSuiAddress());
 
 ## Sign with a wallet
 
-Pass dApp Kit's `CurrentAccountSigner` as `signer`, as it is rather than through `forAddress`, since
-the wallet already reports the account. Then call `run()`. It asks the wallet to sign each
-transaction and executes it through `client`. Accounts that already sign through an alias need
-`@mysten/dapp-kit-core` 2.0.5 or later.
+Pass dApp Kit's `CurrentAccountSigner` as `currentSigner`, as it is rather than through
+`forAddress`, since the wallet already reports the account. Then call `run()`. It asks the wallet to
+sign each transaction and executes it through `client`. Accounts that already sign through an alias
+need `@mysten/dapp-kit-core` 2.0.5 or later.
 
 ```typescript
-import { updateAddressAliases } from '@mysten/sui/aliases';
+import { setAddressAliases } from '@mysten/sui/aliases';
 import type { SuiGrpcClient } from '@mysten/sui/grpc';
 import type { MLDSA65Keypair } from '@mysten/sui/keypairs/mldsa65';
 import { CurrentAccountSigner } from '@mysten/dapp-kit-core';
@@ -116,16 +113,12 @@ import type { DAppKit } from '@mysten/dapp-kit-core';
 
 declare const dAppKit: DAppKit, client: SuiGrpcClient, mldsa65Keypair: MLDSA65Keypair;
 
-const wallet = new CurrentAccountSigner(dAppKit);
-const update = updateAddressAliases({
+for await (const { step, digest } of setAddressAliases({
 	client,
-	signer: wallet,
-	add: [mldsa65Keypair],
-	// Retires the key the wallet signs with. On a first migration that's the account's own address.
-	remove: [wallet.getPublicKey().toSuiAddress()],
-});
-
-for await (const { step, digest } of update.run()) {
+	aliases: [mldsa65Keypair.getPublicKey()],
+	currentSigner: new CurrentAccountSigner(dAppKit),
+	newSigner: mldsa65Keypair,
+}).run()) {
 	console.log(step, digest);
 }
 ```
@@ -133,20 +126,18 @@ for await (const { step, digest } of update.run()) {
 The wallet must report the key it actually signs with; otherwise `run()`'s key check rejects the
 signature before submitting. Wallets may also block `0x2::address_alias` calls from dApps.
 
-Once an account has aliases, its address is no longer any one key's address. In later updates,
-identify a key by its own address, for example `signer.getPublicKey().toSuiAddress()`.
-
 ### Submit the steps yourself
 
 Wallets should call `prepare()` and submit the steps through their own signing and execution path,
-rather than `run()`. `enable()`, `add()` and `remove()` build each step's transaction from the
-latest `prepare()`. They throw once `run()` starts or another `prepare()` starts; call `prepare()`
-again. They call [restricted](/sui/transactions/reference#restricted-move-calls) Move functions, so
-build or serialize them with `restrictedMoveCalls: []`. A dApp that must execute through
+rather than `run()`. `prepare()` reads the alias set and returns the steps without asking anyone to
+sign. `enable()`, `add()` and `remove()` build each step's transaction from the latest `prepare()`,
+so call it again after a run or after submitting steps. They call
+[restricted](/sui/transactions/reference#restricted-move-calls) Move functions, so build or
+serialize them with `restrictedMoveCalls: []`. A dApp that must execute through
 `dAppKit.signAndExecuteTransaction` can do the same:
 
 ```typescript
-import { updateAddressAliases } from '@mysten/sui/aliases';
+import { setAddressAliases } from '@mysten/sui/aliases';
 import type { Signer } from '@mysten/sui/cryptography';
 import type { SuiGrpcClient } from '@mysten/sui/grpc';
 import type { MLDSA65Keypair } from '@mysten/sui/keypairs/mldsa65';
@@ -156,11 +147,11 @@ import type { DAppKit } from '@mysten/dapp-kit-core';
 declare const dAppKit: DAppKit, client: SuiGrpcClient, mldsa65Keypair: MLDSA65Keypair;
 
 const wallet = new CurrentAccountSigner(dAppKit);
-const update = updateAddressAliases({
+const update = setAddressAliases({
 	client,
-	signer: wallet,
-	add: [mldsa65Keypair],
-	remove: [wallet.getPublicKey().toSuiAddress()],
+	aliases: [mldsa65Keypair.getPublicKey()],
+	currentSigner: wallet,
+	newSigner: mldsa65Keypair,
 });
 
 async function execute(signer: Signer, bytes: Uint8Array) {
@@ -168,8 +159,7 @@ async function execute(signer: Signer, bytes: Uint8Array) {
 	return client.core.executeTransaction({ transaction: bytes, signatures: [signature] });
 }
 
-const steps = await update.prepare();
-for (const { step, signer } of steps) {
+for (const { step, signer } of await update.prepare()) {
 	const transaction = update[step]();
 	const options = { client, restrictedMoveCalls: [] };
 	const result =
@@ -192,12 +182,13 @@ the key it signs with. In a dApp, use `run()` when you can.
 
 - Enabling aliases can't be undone. The alias set can be cut back to only the account's own address,
   but it stays enabled.
-- Removing the account's own address retires its original key: it can no longer sign for the
-  account.
+- Leaving the account's own address out of `aliases` retires its original key: it can no longer sign
+  for the account.
 - An account has at most 8 aliases. The limit counts the current aliases plus the new ones being
   added, before any removals.
 
-`AddressAliasError` covers invalid input, a signer whose public key can't be read, planning errors,
-a signature made with a different key than its signer reported, a failed transaction, and a wait
-that fails after a step executed (with the original error as its `cause`). Other errors, from the
-signer, the transport, building a transaction or an aborted `signal`, pass through as they are.
+`AddressAliasError` covers invalid input, a signer whose public key can't be read, unexpected alias
+state, a signature made with a different key than its signer reported, a failed transaction, and a
+wait that fails or is aborted after a step executed (with the original error as its `cause`). Other
+errors, from the signer, the transport, building a transaction or a `signal` aborted before that
+wait, pass through as they are.
