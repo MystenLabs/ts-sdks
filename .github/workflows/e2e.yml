@@ -12,7 +12,7 @@ jobs:
   # Run e2e test against localnet built on the testnet branch
   localnet:
     name: Localnet
-    runs-on: ubuntu-ghcloud
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # pin@v4
