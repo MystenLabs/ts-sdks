@@ -1,13 +1,14 @@
 ---
 title: Key pairs
 description: >-
-  Create Ed25519, Secp256k1, Secp256r1, and ML-DSA-65 keypairs and derive them from mnemonics and
-  secret keys
+  Create Ed25519, Secp256k1, Secp256r1, Secp384r1, and ML-DSA-65 keypairs from secret keys and
+  mnemonics
 keywords:
   - keypairs
   - Ed25519
   - Secp256k1
   - Secp256r1
+  - Secp384r1
   - mnemonic
   - secret key
   - signing
@@ -50,6 +51,7 @@ Each signing scheme has a corresponding `Keypair` class:
 | Ed25519         | `Ed25519Keypair`   | `@mysten/sui/keypairs/ed25519`   |
 | ECDSA Secp256k1 | `Secp256k1Keypair` | `@mysten/sui/keypairs/secp256k1` |
 | ECDSA Secp256r1 | `Secp256r1Keypair` | `@mysten/sui/keypairs/secp256r1` |
+| ECDSA Secp384r1 | `Secp384r1Keypair` | `@mysten/sui/keypairs/secp384r1` |
 | ML-DSA-65       | `MLDSA65Keypair`   | `@mysten/sui/keypairs/mldsa65`   |
 
 To use, import the key pair class your project uses from the `@mysten/sui/keypairs` folder. For
@@ -58,6 +60,18 @@ example, to use the Ed25519 scheme, import the `Ed25519Keypair` class from
 
 ```typescript
 import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519';
+```
+
+Secp384r1 is ECDSA over the NIST P-384 curve. Its secret key is 48 bytes rather than 32, and its
+public key is a 49-byte compressed point. Neither SLIP-0010 nor BIP-32 defines key derivation for
+P-384, so `Secp384r1Keypair` has no `deriveKeypair`: generate a new key or import an existing secret
+key. No Sui network accepts Secp384r1 signatures yet.
+
+```typescript
+import { Secp384r1Keypair } from '@mysten/sui/keypairs/secp384r1';
+
+const keypair = Secp384r1Keypair.generate();
+const restored = Secp384r1Keypair.fromSecretKey(keypair.getSecretKey());
 ```
 
 ML-DSA-65 is the post-quantum scheme from FIPS 204. Its secret key is a 32-byte seed, so it imports
@@ -130,8 +144,9 @@ for working with encoded secret-key formats.
 
 ## Deriving a key pair from a mnemonic
 
-The Sui TypeScript SDK supports deriving a key pair from a mnemonic phrase. This can be useful when
-building wallets or other tools that allow a user to import their private keys.
+The Sui TypeScript SDK supports deriving a key pair from a mnemonic phrase for every scheme except
+Secp384r1. This can be useful when building wallets or other tools that allow a user to import their
+private keys.
 
 ```typescript
 const exampleMnemonic = 'result crisp session latin ...';
@@ -162,6 +177,7 @@ import { decodeSuiPrivateKey } from '@mysten/sui/cryptography';
 import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519';
 import { Secp256r1Keypair } from '@mysten/sui/keypairs/secp256r1';
 import { Secp256k1Keypair } from '@mysten/sui/keypairs/secp256k1';
+import { Secp384r1Keypair } from '@mysten/sui/keypairs/secp384r1';
 import { MLDSA65Keypair } from '@mysten/sui/keypairs/mldsa65';
 
 const encoded = 'suiprivkey1qzse89atw7d3zum8ujep76d2cxmgduyuast0y9fu23xcl0mpafgkktllhyc';
@@ -178,6 +194,9 @@ switch (scheme) {
 		break;
 	case 'Secp256k1':
 		keypair = Secp256k1Keypair.fromSecretKey(secretKey);
+		break;
+	case 'Secp384r1':
+		keypair = Secp384r1Keypair.fromSecretKey(secretKey);
 		break;
 	case 'MLDSA65':
 		keypair = MLDSA65Keypair.fromSecretKey(secretKey);
