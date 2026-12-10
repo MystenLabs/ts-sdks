@@ -24,9 +24,9 @@ const SECRET_KEY =
 	'0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30';
 const PUBLIC_KEY =
 	'03c76f2283dda95cd49b0ed9e733d2904474e37216f124e13d2c9ab4cf01021c49ad9cabb3d0b97499aef2f0ab313fa028';
-const ADDRESS = '0x3afe846236a702e67412ff8203f99670b721a23aff328063a00df9a35524b3ba';
+const ADDRESS = '0x1f96401f0b4d7129fba9e18567c228b098650f219383b2b07ca8c28b5cf6b21f';
 const SUI_PRIVATE_KEY =
-	'suiprivkey1pqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0jqgfzyvjz2f389q5j52ev95hz7vq6ejgws';
+	'suiprivkey1pyqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0jqgfzyvjz2f389q5j52ev95hz7vqydtqn0';
 // BCS of the string "p384", signed with the TransactionData intent.
 const TX_BYTES = new Uint8Array([4, 0x70, 0x33, 0x38, 0x34]);
 const TX_INTENT_DIGEST = 'f890f3fd04bcb51117a8af945f49648455a5370af0c6cfe241f9296e88eae8ff';
@@ -77,7 +77,7 @@ describe('secp384r1-keypair', () => {
 		expect(parsed.bytes.length).toBe(146);
 		expect(toHex(parsed.signature)).toEqual(RUST_SIGNATURE);
 		expect(toHex(parsed.publicKey)).toEqual(PUBLIC_KEY);
-		expect(signature).toEqual(toBase64(fromHex(`08${RUST_SIGNATURE}${PUBLIC_KEY}`)));
+		expect(signature).toEqual(toBase64(fromHex(`09${RUST_SIGNATURE}${PUBLIC_KEY}`)));
 
 		const signer = await verifyTransactionSignature(TX_BYTES, signature, {
 			offline: true,
