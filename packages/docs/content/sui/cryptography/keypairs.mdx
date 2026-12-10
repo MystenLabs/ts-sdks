@@ -62,18 +62,6 @@ example, to use the Ed25519 scheme, import the `Ed25519Keypair` class from
 import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519';
 ```
 
-Secp384r1 is ECDSA over the NIST P-384 curve. Its secret key is 48 bytes rather than 32, and its
-public key is a 49-byte compressed point. Neither SLIP-0010 nor BIP-32 defines key derivation for
-P-384, so `Secp384r1Keypair` has no `deriveKeypair`: generate a new key or import an existing secret
-key. No Sui network accepts Secp384r1 signatures yet.
-
-```typescript
-import { Secp384r1Keypair } from '@mysten/sui/keypairs/secp384r1';
-
-const keypair = Secp384r1Keypair.generate();
-const restored = Secp384r1Keypair.fromSecretKey(keypair.getSecretKey());
-```
-
 ML-DSA-65 is the post-quantum scheme from FIPS 204. Its secret key is a 32-byte seed, so it imports
 and exports like the other schemes, but its public keys (1952 bytes) and signatures (3309 bytes) are
 much larger, and every signature is randomized. Mnemonic derivation uses purpose `94'`, so the
@@ -144,9 +132,8 @@ for working with encoded secret-key formats.
 
 ## Deriving a key pair from a mnemonic
 
-The Sui TypeScript SDK supports deriving a key pair from a mnemonic phrase for every scheme except
-Secp384r1. This can be useful when building wallets or other tools that allow a user to import their
-private keys.
+The Sui TypeScript SDK supports deriving a key pair from a mnemonic phrase. This can be useful when
+building wallets or other tools that allow a user to import their private keys.
 
 ```typescript
 const exampleMnemonic = 'result crisp session latin ...';
