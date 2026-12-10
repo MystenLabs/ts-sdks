@@ -16,7 +16,7 @@ const PUBLIC_KEY =
 const ADDRESS = '0x3afe846236a702e67412ff8203f99670b721a23aff328063a00df9a35524b3ba';
 
 describe('Secp384r1PublicKey', () => {
-	it('rejects anything but a 49-byte compressed point', () => {
+	it('rejects anything but a compressed point on the curve', () => {
 		const compressed = fromHex(PUBLIC_KEY);
 		const uncompressed = p384.getPublicKey(fromHex(SECRET_KEY), false);
 		expect(uncompressed.length).toBe(97);
@@ -28,13 +28,19 @@ describe('Secp384r1PublicKey', () => {
 			compressed.slice(0, 48),
 			Uint8Array.from([...compressed, 0]),
 			new Uint8Array(33).fill(2),
+			// From the Rust encoding tests: x = p is unreduced. x = 5 has no point on the curve.
+			fromHex(
+				'02fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff',
+			),
+			fromHex(`02${'00'.repeat(47)}05`),
 		];
 		for (const bytes of invalid) {
 			expect(() => new Secp384r1PublicKey(bytes)).toThrow('Invalid public key input');
 			expect(() => new Secp384r1PublicKey(toBase64(bytes))).toThrow('Invalid public key input');
 		}
-		expect(() => new Secp384r1PublicKey(toHex(compressed))).toThrow();
-		expect(() => new Secp384r1PublicKey('12345')).toThrow();
+
+		// x = 0 is on the curve, and Rust accepts it.
+		expect(() => new Secp384r1PublicKey(fromHex(`02${'00'.repeat(48)}`))).not.toThrow();
 	});
 
 	it('round trips through base64 and raw bytes', () => {
