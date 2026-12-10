@@ -166,12 +166,17 @@ describe('Multisig with Secp384r1 members', () => {
 			new Uint8Array([6, ...sigBytes]),
 		);
 
+		const ed25519Sig = (await ed25519.signPersonalMessage(MESSAGE)).signature;
 		const multisig = publicKey.combinePartialSignatures([
-			(await ed25519.signPersonalMessage(MESSAGE)).signature,
+			ed25519Sig,
 			(await secp384r1.signPersonalMessage(MESSAGE)).signature,
 		]);
 		expect(await publicKey.verifyPersonalMessage(MESSAGE, multisig)).toBe(true);
-		expect(await publicKey.verifyPersonalMessage(new Uint8Array([1]), multisig)).toBe(false);
+
+		// A valid Ed25519 partial does not carry a Secp384r1 partial over another message.
+		const wrongP384Sig = (await secp384r1.signPersonalMessage(new Uint8Array([1]))).signature;
+		const badMultisig = publicKey.combinePartialSignatures([ed25519Sig, wrongP384Sig]);
+		expect(await publicKey.verifyPersonalMessage(MESSAGE, badMultisig)).toBe(false);
 
 		const parsed = parseSerializedSignature(multisig);
 		if (parsed.signatureScheme !== 'MultiSig') {

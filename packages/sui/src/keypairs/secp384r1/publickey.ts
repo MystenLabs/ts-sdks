@@ -45,8 +45,12 @@ export class Secp384r1PublicKey extends PublicKey {
 			);
 		}
 
-		if (this.data[0] !== 0x02 && this.data[0] !== 0x03) {
-			throw new Error('Invalid public key input. Expected a compressed SEC1 point');
+		// Like fastcrypto, reject an unreduced x or a point off the curve. After the length check,
+		// this also rejects every prefix but 0x02 and 0x03.
+		try {
+			secp384r1.Point.fromBytes(this.data);
+		} catch {
+			throw new Error('Invalid public key input. Expected a compressed SEC1 point on P-384');
 		}
 	}
 

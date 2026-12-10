@@ -86,11 +86,9 @@ export class Secp384r1Keypair extends Keypair {
 			);
 		}
 
-		// Own the key: the caller may wipe or reuse its buffer. `getPublicKey` rejects a scalar
-		// outside [1, n - 1].
-		const ownSecretKey = Uint8Array.from(secretKey);
-		const publicKey: Uint8Array = secp384r1.getPublicKey(ownSecretKey, true);
-		return new Secp384r1Keypair({ publicKey, secretKey: ownSecretKey });
+		// Throws for a scalar outside [1, n - 1].
+		const publicKey: Uint8Array = secp384r1.getPublicKey(secretKey, true);
+		return new Secp384r1Keypair({ publicKey, secretKey });
 	}
 
 	/**
