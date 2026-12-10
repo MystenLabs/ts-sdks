@@ -16,6 +16,7 @@ export default defineConfig({
 		'src/keypairs/ed25519/index.ts',
 		'src/keypairs/secp256k1/index.ts',
 		'src/keypairs/secp256r1/index.ts',
+		'src/keypairs/secp384r1/index.ts',
 		'src/keypairs/passkey/index.ts',
 		'src/keypairs/mldsa65/index.ts',
 		'src/multisig/index.ts',

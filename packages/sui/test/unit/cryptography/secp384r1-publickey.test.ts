@@ -1,0 +1,69 @@
+// Copyright (c) Mysten Labs, Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+import { fromHex, toBase64, toHex } from '@mysten/bcs';
+import { p384 } from '@noble/curves/nist.js';
+import { describe, expect, it } from 'vitest';
+
+import { Secp384r1PublicKey } from '../../../src/keypairs/secp384r1/publickey.js';
+import { publicKeyFromRawBytes, publicKeyFromSuiBytes } from '../../../src/verify/index.js';
+
+// Vectors from the Sui Rust secp384r1 authenticator tests.
+const SECRET_KEY =
+	'0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30';
+const PUBLIC_KEY =
+	'03c76f2283dda95cd49b0ed9e733d2904474e37216f124e13d2c9ab4cf01021c49ad9cabb3d0b97499aef2f0ab313fa028';
+const ADDRESS = '0x3afe846236a702e67412ff8203f99670b721a23aff328063a00df9a35524b3ba';
+
+describe('Secp384r1PublicKey', () => {
+	it('rejects anything but a 49-byte compressed point', () => {
+		const compressed = fromHex(PUBLIC_KEY);
+		const uncompressed = p384.getPublicKey(fromHex(SECRET_KEY), false);
+		expect(uncompressed.length).toBe(97);
+
+		const invalid = [
+			uncompressed,
+			Uint8Array.from([0x04, ...compressed.slice(1)]),
+			Uint8Array.from([0x05, ...compressed.slice(1)]),
+			compressed.slice(0, 48),
+			Uint8Array.from([...compressed, 0]),
+			new Uint8Array(33).fill(2),
+		];
+		for (const bytes of invalid) {
+			expect(() => new Secp384r1PublicKey(bytes)).toThrow('Invalid public key input');
+			expect(() => new Secp384r1PublicKey(toBase64(bytes))).toThrow('Invalid public key input');
+		}
+		expect(() => new Secp384r1PublicKey(toHex(compressed))).toThrow();
+		expect(() => new Secp384r1PublicKey('12345')).toThrow();
+	});
+
+	it('round trips through base64 and raw bytes', () => {
+		const key = new Secp384r1PublicKey(toBase64(fromHex(PUBLIC_KEY)));
+		expect(toHex(key.toRawBytes())).toEqual(PUBLIC_KEY);
+		expect(new Secp384r1PublicKey(key.toRawBytes()).equals(key)).toBe(true);
+	});
+
+	it('derives the Sui address with flag 0x08', () => {
+		const key = new Secp384r1PublicKey(fromHex(PUBLIC_KEY));
+		expect(key.flag()).toBe(0x08);
+		expect(key.toSuiBytes()).toEqual(fromHex(`08${PUBLIC_KEY}`));
+		expect(key.toSuiPublicKey()).toEqual(toBase64(fromHex(`08${PUBLIC_KEY}`)));
+		expect(key.toSuiAddress()).toEqual(ADDRESS);
+	});
+
+	it('is parsed by publicKeyFromRawBytes and publicKeyFromSuiBytes', () => {
+		const fromRaw = publicKeyFromRawBytes('Secp384r1', fromHex(PUBLIC_KEY), { address: ADDRESS });
+		expect(fromRaw).toBeInstanceOf(Secp384r1PublicKey);
+
+		const fromSui = publicKeyFromSuiBytes(fromHex(`08${PUBLIC_KEY}`));
+		expect(fromSui).toBeInstanceOf(Secp384r1PublicKey);
+		expect(fromSui.toSuiAddress()).toEqual(ADDRESS);
+	});
+
+	it('returns false for a signature of the wrong length', async () => {
+		const key = new Secp384r1PublicKey(fromHex(PUBLIC_KEY));
+		const message = new Uint8Array([1, 2, 3]);
+		expect(await key.verify(message, new Uint8Array(95))).toBe(false);
+		expect(await key.verify(message, new Uint8Array(97))).toBe(false);
+	});
+});

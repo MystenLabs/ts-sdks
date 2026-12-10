@@ -73,6 +73,7 @@ export function parseSerializedSignature(serializedSignature: string) {
 		case 'Secp256k1':
 		case 'Secp256r1':
 		case 'MLDSA65':
+		case 'Secp384r1':
 			return parseSerializedKeypairSignature(serializedSignature);
 		default:
 			throw new Error('Unsupported signature scheme');

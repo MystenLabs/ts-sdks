@@ -440,6 +440,7 @@ export const CompressedSignature = bcs.enum('CompressedSignature', {
 	ZkLogin: bcs.byteVector(),
 	Passkey: bcs.byteVector(),
 	MLDSA65: bcs.bytes(3309),
+	Secp384r1: bcs.bytes(96),
 });
 
 // Variant order must match Sui's `PublicKey` enum, which validators hash to
@@ -451,6 +452,7 @@ export const PublicKey = bcs.enum('PublicKey', {
 	ZkLogin: bcs.byteVector(),
 	Passkey: bcs.bytes(33),
 	MLDSA65: bcs.bytes(1952),
+	Secp384r1: bcs.bytes(49),
 });
 
 export const MultiSigPkMap = bcs.struct('MultiSigPkMap', {

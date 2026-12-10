@@ -26,7 +26,8 @@ type CompressedSignature =
 	| { Secp256r1: Uint8Array }
 	| { ZkLogin: Uint8Array }
 	| { Passkey: Uint8Array }
-	| { MLDSA65: Uint8Array };
+	| { MLDSA65: Uint8Array }
+	| { Secp384r1: Uint8Array };
 
 type PublicKeyEnum =
 	| { ED25519: Uint8Array }
@@ -34,7 +35,8 @@ type PublicKeyEnum =
 	| { Secp256r1: Uint8Array }
 	| { ZkLogin: Uint8Array }
 	| { Passkey: Uint8Array }
-	| { MLDSA65: Uint8Array };
+	| { MLDSA65: Uint8Array }
+	| { Secp384r1: Uint8Array };
 
 type PubkeyEnumWeightPair = {
 	pubKey: PublicKeyEnum;
