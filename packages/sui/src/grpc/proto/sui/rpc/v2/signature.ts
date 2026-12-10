@@ -41,7 +41,8 @@ export interface UserSignature {
 		| {
 				oneofKind: 'simple';
 				/**
-				 * Simple signature if scheme is ed25519 | secp256k1 | secp256r1 | mldsa65.
+				 * Simple signature if scheme is ed25519 | secp256k1 | secp256r1 | mldsa65 |
+				 * secp384r1.
 				 *
 				 * @generated from protobuf field: sui.rpc.v2.SimpleSignature simple = 3;
 				 */
@@ -79,7 +80,7 @@ export interface UserSignature {
 		  };
 }
 /**
- * Either an ed25519, secp256k1, secp256r1 or mldsa65 signature
+ * Either an ed25519, secp256k1, secp256r1, mldsa65 or secp384r1 signature
  *
  * @generated from protobuf message sui.rpc.v2.SimpleSignature
  */
@@ -133,7 +134,8 @@ export interface MultisigMemberPublicKey {
 	 */
 	scheme?: SignatureScheme;
 	/**
-	 * Public key bytes if scheme is ed25519 | secp256k1 | secp256r1 | passkey | mldsa65.
+	 * Public key bytes if scheme is ed25519 | secp256k1 | secp256r1 | passkey | mldsa65 |
+	 * secp384r1.
 	 *
 	 * @generated from protobuf field: optional bytes public_key = 2;
 	 */
@@ -232,7 +234,8 @@ export interface MultisigMemberSignature {
 	 */
 	scheme?: SignatureScheme;
 	/**
-	 * Signature bytes if scheme is ed25519 | secp256k1 | secp256r1 | mldsa65.
+	 * Signature bytes if scheme is ed25519 | secp256k1 | secp256r1 | mldsa65 |
+	 * secp384r1.
 	 *
 	 * @generated from protobuf field: optional bytes signature = 2;
 	 */
