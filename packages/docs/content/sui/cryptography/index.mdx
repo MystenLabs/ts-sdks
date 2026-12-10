@@ -18,8 +18,9 @@ questions:
   - What is the Signer interface in the Sui SDK?
   - How do I verify a signature for a Sui address?
 answer: >-
-  The Sui SDK supports Ed25519, Secp256k1, Secp256r1, and ML-DSA-65 keypairs, plus external signers
-  (AWS KMS, GCP KMS, Ledger, WebCrypto, Passkey) through a unified Signer interface.
+  The Sui SDK supports Ed25519, Secp256k1, Secp256r1, Secp384r1, and ML-DSA-65 keypairs, plus
+  external signers (AWS KMS, GCP KMS, Ledger, WebCrypto, Passkey) through a unified Signer
+  interface.
 goal:
   description: >-
     Reader understands the cryptographic primitives available in the Sui SDK for signing and
@@ -47,18 +48,20 @@ implementation in detail.
 ## Signing schemes
 
 A signer always produces a signature under a signature scheme, which determines the curve and
-signature format. Sui supports four schemes, each with a corresponding `Keypair` class:
+signature format. The SDK provides a `Keypair` class for each of the following schemes:
 
 | Scheme          | Class              | Import                           |
 | --------------- | ------------------ | -------------------------------- |
 | Ed25519         | `Ed25519Keypair`   | `@mysten/sui/keypairs/ed25519`   |
 | ECDSA Secp256k1 | `Secp256k1Keypair` | `@mysten/sui/keypairs/secp256k1` |
 | ECDSA Secp256r1 | `Secp256r1Keypair` | `@mysten/sui/keypairs/secp256r1` |
+| ECDSA Secp384r1 | `Secp384r1Keypair` | `@mysten/sui/keypairs/secp384r1` |
 | ML-DSA-65       | `MLDSA65Keypair`   | `@mysten/sui/keypairs/mldsa65`   |
 
 For background on the schemes themselves, see the
 [Signatures](https://docs.sui.io/concepts/cryptography/transaction-auth/signatures) concept topic. A
-signer's scheme determines the format of its public key and the Sui address it derives.
+signer's scheme determines the format of its public key and the Sui address it derives. No Sui
+network accepts Secp384r1 signatures yet.
 
 ## The Signer interface
 
@@ -68,11 +71,11 @@ so the rest of your code doesn't need to know where the key lives.
 
 Implementations provide three primitives:
 
-| Method           | Description                                                                   |
-| ---------------- | ----------------------------------------------------------------------------- |
-| `getPublicKey()` | Returns the `PublicKey` for deriving the address and verifying                |
-| `getKeyScheme()` | Returns the signature scheme (`ED25519`, `Secp256k1`, `Secp256r1`, `MLDSA65`) |
-| `sign(bytes)`    | Signs raw bytes and returns the signature                                     |
+| Method           | Description                                                                                |
+| ---------------- | ------------------------------------------------------------------------------------------ |
+| `getPublicKey()` | Returns the `PublicKey` for deriving the address and verifying                             |
+| `getKeyScheme()` | Returns the signature scheme (`ED25519`, `Secp256k1`, `Secp256r1`, `Secp384r1`, `MLDSA65`) |
+| `sign(bytes)`    | Signs raw bytes and returns the signature                                                  |
 
 On top of those, `Signer` provides the methods you typically call:
 
@@ -287,8 +290,9 @@ change the set; `0x2::address_alias::enable` creates it.
 ## Choosing an implementation
 
 - **[Key pairs](/sui/cryptography/keypairs)**: `Ed25519Keypair`, `Secp256k1Keypair`,
-  `Secp256r1Keypair`, and `MLDSA65Keypair` hold the private key in process. The easiest option when
-  you manage the secret key yourself. Covers deriving keypairs from mnemonics and secret keys.
+  `Secp256r1Keypair`, `Secp384r1Keypair`, and `MLDSA65Keypair` hold the private key in process. The
+  easiest option when you manage the secret key yourself. Covers deriving keypairs from mnemonics
+  and secret keys.
 - **[Signers](/sui/cryptography/signers)**: other implementations of the `Signer` interface,
   including signer packages that keep the private key outside your application — cloud KMS
   ([AWS](/sui/cryptography/signers/aws-kms), [GCP](/sui/cryptography/signers/gcp-kms)), a
