@@ -59,11 +59,18 @@ describe('secp384r1-keypair', () => {
 		expect(toHex(keypair.getPublicKey().toRawBytes())).toEqual(PUBLIC_KEY);
 		expect(keypair.toSuiAddress()).toEqual(ADDRESS);
 		expect(keypair.getSecretKey()).toEqual(SUI_PRIVATE_KEY);
+		expect(Secp384r1Keypair.fromSecretKey(SUI_PRIVATE_KEY).toSuiAddress()).toEqual(ADDRESS);
+	});
 
-		const decoded = decodeSuiPrivateKey(SUI_PRIVATE_KEY);
+	it('round-trips the 96-character suiprivkey, past the BIP-173 limit of 90', () => {
+		const encoded = encodeSuiPrivateKey(fromHex(SECRET_KEY), 'Secp384r1');
+		expect(encoded).toEqual(SUI_PRIVATE_KEY);
+		expect(encoded.length).toBe(96);
+
+		const decoded = decodeSuiPrivateKey(encoded);
 		expect(decoded.scheme).toEqual('Secp384r1');
 		expect(toHex(decoded.secretKey)).toEqual(SECRET_KEY);
-		expect(Secp384r1Keypair.fromSecretKey(SUI_PRIVATE_KEY).toSuiAddress()).toEqual(ADDRESS);
+		expect(encodeSuiPrivateKey(decoded.secretKey, decoded.scheme)).toEqual(encoded);
 	});
 
 	it('signs a transaction exactly like the Rust implementation', async () => {
