@@ -13,7 +13,7 @@ const SECRET_KEY =
 	'0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30';
 const PUBLIC_KEY =
 	'03c76f2283dda95cd49b0ed9e733d2904474e37216f124e13d2c9ab4cf01021c49ad9cabb3d0b97499aef2f0ab313fa028';
-const ADDRESS = '0x3afe846236a702e67412ff8203f99670b721a23aff328063a00df9a35524b3ba';
+const ADDRESS = '0x1f96401f0b4d7129fba9e18567c228b098650f219383b2b07ca8c28b5cf6b21f';
 
 describe('Secp384r1PublicKey', () => {
 	it('rejects anything but a compressed point on the curve', () => {
@@ -49,11 +49,11 @@ describe('Secp384r1PublicKey', () => {
 		expect(new Secp384r1PublicKey(key.toRawBytes()).equals(key)).toBe(true);
 	});
 
-	it('derives the Sui address with flag 0x08', () => {
+	it('derives the Sui address with flag 0x09', () => {
 		const key = new Secp384r1PublicKey(fromHex(PUBLIC_KEY));
-		expect(key.flag()).toBe(0x08);
-		expect(key.toSuiBytes()).toEqual(fromHex(`08${PUBLIC_KEY}`));
-		expect(key.toSuiPublicKey()).toEqual(toBase64(fromHex(`08${PUBLIC_KEY}`)));
+		expect(key.flag()).toBe(0x09);
+		expect(key.toSuiBytes()).toEqual(fromHex(`09${PUBLIC_KEY}`));
+		expect(key.toSuiPublicKey()).toEqual(toBase64(fromHex(`09${PUBLIC_KEY}`)));
 		expect(key.toSuiAddress()).toEqual(ADDRESS);
 	});
 
@@ -61,7 +61,7 @@ describe('Secp384r1PublicKey', () => {
 		const fromRaw = publicKeyFromRawBytes('Secp384r1', fromHex(PUBLIC_KEY), { address: ADDRESS });
 		expect(fromRaw).toBeInstanceOf(Secp384r1PublicKey);
 
-		const fromSui = publicKeyFromSuiBytes(fromHex(`08${PUBLIC_KEY}`));
+		const fromSui = publicKeyFromSuiBytes(fromHex(`09${PUBLIC_KEY}`));
 		expect(fromSui).toBeInstanceOf(Secp384r1PublicKey);
 		expect(fromSui.toSuiAddress()).toEqual(ADDRESS);
 	});
