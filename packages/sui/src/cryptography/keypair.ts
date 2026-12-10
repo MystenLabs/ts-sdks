@@ -16,7 +16,11 @@ import type { ClientWithCoreApi, SuiClientTypes } from '../client/index.js';
 
 export const PRIVATE_KEY_SIZE = 32;
 export const LEGACY_PRIVATE_KEY_SIZE = 64;
+/** Secp384r1 secret keys are 48-byte scalars; every other scheme uses {@link PRIVATE_KEY_SIZE}. */
+export const SECP384R1_PRIVATE_KEY_SIZE = 48;
 export const SUI_PRIVATE_KEY_PREFIX = 'suiprivkey';
+// bech32 rejects strings over 90 characters by default, and a Secp384r1 key encodes to 96.
+const SUI_PRIVATE_KEY_MAX_LENGTH = 96;
 
 export type ParsedKeypair = {
 	scheme: SignatureScheme;
@@ -124,11 +128,14 @@ export abstract class Keypair extends Signer {
 
 /**
  * This returns an ParsedKeypair object based by validating the
- * 33-byte Bech32 encoded string starting with `suiprivkey`, and
- * parse out the signature scheme and the private key in bytes.
+ * Bech32 encoded string starting with `suiprivkey` (33 bytes, or 49 for
+ * Secp384r1), and parse out the signature scheme and the private key in bytes.
  */
 export function decodeSuiPrivateKey(value: string): ParsedKeypair {
-	const { prefix, words } = bech32.decode(value as `${string}1${string}`);
+	const { prefix, words } = bech32.decode(
+		value as `${string}1${string}`,
+		SUI_PRIVATE_KEY_MAX_LENGTH,
+	);
 	if (prefix !== SUI_PRIVATE_KEY_PREFIX) {
 		throw new Error('invalid private key prefix');
 	}
@@ -145,16 +152,21 @@ export function decodeSuiPrivateKey(value: string): ParsedKeypair {
 
 /**
  * This returns a Bech32 encoded string starting with `suiprivkey`,
- * encoding 33-byte `flag || bytes` for the given the 32-byte private
- * key and its signature scheme.
+ * encoding `flag || bytes` for the given private key (32 bytes, or 48 for
+ * Secp384r1) and its signature scheme.
  */
 export function encodeSuiPrivateKey(bytes: Uint8Array, scheme: SignatureScheme): string {
-	if (bytes.length !== PRIVATE_KEY_SIZE) {
+	const expectedSize = scheme === 'Secp384r1' ? SECP384R1_PRIVATE_KEY_SIZE : PRIVATE_KEY_SIZE;
+	if (bytes.length !== expectedSize) {
 		throw new Error('Invalid bytes length');
 	}
 	const flag = SIGNATURE_SCHEME_TO_FLAG[scheme];
 	const privKeyBytes = new Uint8Array(bytes.length + 1);
 	privKeyBytes.set([flag]);
 	privKeyBytes.set(bytes, 1);
-	return bech32.encode(SUI_PRIVATE_KEY_PREFIX, bech32.toWords(privKeyBytes));
+	return bech32.encode(
+		SUI_PRIVATE_KEY_PREFIX,
+		bech32.toWords(privKeyBytes),
+		SUI_PRIVATE_KEY_MAX_LENGTH,
+	);
 }
