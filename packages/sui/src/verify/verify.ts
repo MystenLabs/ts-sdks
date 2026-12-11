@@ -62,9 +62,8 @@ export async function isValidSignature(
 /**
  * Whether `signature` is a valid signature over the personal message `message` (a string is UTF-8
  * encoded, as in `client.verifySignature`). Returns `false` for an invalid signature, or one from a
- * signer not authorized for `address`. Throws for a network error, when the node can't check
- * address aliases, or for a zkLogin signature offline. `checkAddressAliases` is ignored without
- * `address`.
+ * signer not authorized for `address`. Throws for a network error, or for a zkLogin signature
+ * offline. `checkAddressAliases` is ignored without `address`.
  */
 export async function isValidPersonalMessageSignature(
 	message: Uint8Array | string,
@@ -80,8 +79,7 @@ export async function isValidPersonalMessageSignature(
 /**
  * Whether `signature` is a valid signature over the transaction bytes. Returns `false` for an
  * invalid signature, or one from a signer not authorized for `address`. Throws for a network error,
- * when the node can't check address aliases, or for a zkLogin signature offline.
- * `checkAddressAliases` is ignored without `address`.
+ * or for a zkLogin signature offline. `checkAddressAliases` is ignored without `address`.
  */
 export async function isValidTransactionSignature(
 	transaction: Uint8Array,

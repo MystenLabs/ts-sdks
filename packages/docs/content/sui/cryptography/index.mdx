@@ -179,9 +179,9 @@ const { valid, reason } = await client.verifySignature({
 
 `valid` is `false` when the signature is invalid or malformed, or its signer isn't authorized for
 `address`. `reason` says why, for logs only: its text differs between gRPC and GraphQL. The call
-throws for network errors, and when the node can't check address aliases. Use a client for the
-network the account is on. The signer can be one of the account's
-[address aliases](#address-aliases), so a valid result identifies the account, not the signer's key.
+throws for network errors. Use a client for the network the account is on. The signer can be one of
+the account's [address aliases](#address-aliases), so a valid result identifies the account, not the
+signer's key.
 
 Transaction signatures work the same way:
 
@@ -243,7 +243,7 @@ const publicKey = await verifyPersonalMessageSignature(message, signature, {
 
 `verifyTransactionSignature` checks transaction signatures. `isValidPersonalMessageSignature` and
 `isValidTransactionSignature` return `false` for an invalid signature, but still throw for network
-errors, when the node can't check address aliases, and for zkLogin signatures offline.
+errors and for zkLogin signatures offline.
 
 The raw-bytes `verifySignature` and `isValidSignature` helpers, and `PublicKey` methods such as
 `verifyPersonalMessage`, check a single key, not an account's alias set.
