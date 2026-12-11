@@ -87,6 +87,42 @@ describe('session lifecycle', () => {
 		expect(argObjectId(tx, 0, 0)).toBe(normalizeSuiAddress(WRAPPER));
 	});
 
+	test('approveSessionBuilder: wrapper, SessionsConfig, session, code ID, max fee', () => {
+		const CODE = '0x' + 'bc'.repeat(32);
+		const tx = new Transaction();
+		tx.add(
+			contract.authorizeSession({ wrapperId: WRAPPER, session: SESSION, durationMs: 3_600_000 }),
+		);
+		tx.add(
+			contract.approveSessionBuilder({
+				wrapperId: WRAPPER,
+				session: SESSION,
+				codeId: CODE,
+				maxFeePerContract: 0n,
+			}),
+		);
+		expect(targets(tx)).toEqual([
+			`${SESSIONS_PKG}::sessions::authorize_session`,
+			`${SESSIONS_PKG}::sessions::approve_session_builder`,
+		]);
+		expect(argObjectId(tx, 1, 0)).toBe(normalizeSuiAddress(WRAPPER));
+		expect(argObjectId(tx, 1, 1)).toBe(normalizeSuiAddress(SESSIONS_CONFIG));
+		const address = (a: string) =>
+			Buffer.from(bcs.Address.serialize(a).toBytes()).toString('base64');
+		expect(argPureBytes(tx, 1, 2)).toBe(address(SESSION));
+		expect(argPureBytes(tx, 1, 3)).toBe(address(CODE));
+		expect(argPureBytes(tx, 1, 4)).toBe(
+			Buffer.from(bcs.u64().serialize(0n).toBytes()).toString('base64'),
+		);
+	});
+
+	test('sessionBuilder is a read against the wrapper', () => {
+		const tx = new Transaction();
+		tx.add(contract.sessionBuilder({ wrapperId: WRAPPER, session: SESSION }));
+		expect(targets(tx)).toEqual([`${SESSIONS_PKG}::sessions::session_builder`]);
+		expect(argObjectId(tx, 0, 0)).toBe(normalizeSuiAddress(WRAPPER));
+	});
+
 	test('wrapper derivation matches the account primitive for the same registry', () => {
 		const id = contract.deriveAccountWrapperId(OWNER);
 		expect(id).toMatch(/^0x[0-9a-f]{64}$/);
@@ -657,6 +693,101 @@ describe('queued Predict wrappers', () => {
 		expect([11, 12, 13, 14].map((i) => argPureBytes(tx, 0, i))).toEqual(
 			[42n, 2_000_000n, 300_000_000n, 500_000n].map(u64),
 		);
+	});
+
+	test('a builder routes every queued wrapper to its _with_builder form: code and fee after bs_svi', () => {
+		const CODE = '0x' + 'bc'.repeat(32);
+		const builder = { codeId: CODE, feePerContract: 50_000_000n };
+		const cost = new Transaction();
+		cost.add(
+			contract.enqueueExactCost({
+				...target,
+				lowerTick: 1n,
+				higherTick: 2n,
+				maxCost: 7n,
+				minQuantity: 8n,
+				builder,
+			}),
+		);
+		expect(targets(cost)).toEqual([`${SESSIONS_PKG}::sessions::enqueue_exact_cost_with_builder`]);
+		expectLeadingObjects(cost);
+		expect(argObjectId(cost, 0, 11)).toBe(normalizeSuiAddress(CODE));
+		expect([12, 13, 14, 15, 16].map((i) => argPureBytes(cost, 0, i))).toEqual(
+			[50_000_000n, 1n, 2n, 7n, 8n].map(u64),
+		);
+
+		const quantity = new Transaction();
+		quantity.add(
+			contract.enqueueExactQuantity({
+				...target,
+				lowerTick: 1n,
+				higherTick: 2n,
+				quantity: 3n,
+				maxCost: 4n,
+				maxProbability: 5n,
+				builder,
+			}),
+		);
+		expect(targets(quantity)).toEqual([
+			`${SESSIONS_PKG}::sessions::enqueue_exact_quantity_with_builder`,
+		]);
+		expect(argObjectId(quantity, 0, 11)).toBe(normalizeSuiAddress(CODE));
+		expect([12, 13, 14, 15, 16, 17].map((i) => argPureBytes(quantity, 0, i))).toEqual(
+			[50_000_000n, 1n, 2n, 3n, 4n, 5n].map(u64),
+		);
+
+		const amount = new Transaction();
+		amount.add(
+			contract.enqueueExactAmount({
+				...target,
+				lowerTick: 1n,
+				higherTick: 2n,
+				maxPremium: 3n,
+				minQuantity: 4n,
+				maxCost: 5n,
+				builder,
+			}),
+		);
+		expect(targets(amount)).toEqual([
+			`${SESSIONS_PKG}::sessions::enqueue_exact_amount_with_builder`,
+		]);
+		expect([12, 15, 16, 17].map((i) => argPureBytes(amount, 0, i))).toEqual(
+			[50_000_000n, 3n, 4n, 5n].map(u64),
+		);
+
+		const sell = new Transaction();
+		sell.add(
+			contract.enqueueRedeemOpen({
+				...target,
+				recordId: 42n,
+				closeQuantity: 2_000_000n,
+				minProbability: 300_000_000n,
+				minProceeds: 500_000n,
+				builder: { codeId: CODE, feePerContract: 0 },
+			}),
+		);
+		expect(targets(sell)).toEqual([`${SESSIONS_PKG}::sessions::enqueue_redeem_open_with_builder`]);
+		expectLeadingObjects(sell);
+		expect(argObjectId(sell, 0, 11)).toBe(normalizeSuiAddress(CODE));
+		expect([12, 13, 14, 15, 16].map((i) => argPureBytes(sell, 0, i))).toEqual(
+			[0n, 42n, 2_000_000n, 300_000_000n, 500_000n].map(u64),
+		);
+	});
+
+	test('a builder fee outside u64, or a missing code, is refused', () => {
+		const order = { ...target, lowerTick: 1n, higherTick: 2n, maxCost: 7n, minQuantity: 8n };
+		expect(() =>
+			contract.enqueueExactCost({ ...order, builder: { codeId: '0x1', feePerContract: -1n } }),
+		).toThrow(/feePerContract/);
+		expect(() =>
+			contract.enqueueExactCost({
+				...order,
+				builder: { codeId: '0x1', feePerContract: 1n << 64n },
+			}),
+		).toThrow(/feePerContract/);
+		expect(() =>
+			contract.enqueueExactCost({ ...order, builder: { codeId: '', feePerContract: 0n } }),
+		).toThrow(/codeId/);
 	});
 
 	test('a zero or unlimited maxCost is refused on every queued mint', () => {

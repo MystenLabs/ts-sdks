@@ -2187,7 +2187,10 @@ export class PredictClient {
 			),
 
 		// Set the account's sticky builder-code attribution to `builderCodeId`, an existing
-		// `BuilderCode` object borrowed as `&BuilderCode`. Command order is auth → set (auth
+		// `BuilderCode` object borrowed as `&BuilderCode`. Kept for compatibility only: since
+		// Version 5 the attached code earns no fee and fills don't record it. To attribute or
+		// charge, name the code on each order (`builder` on the `queueTx.enqueue*` thunks or the
+		// `SessionsContract.enqueue*` wrappers). Command order is auth → set (auth
 		// is a hot potato consumed by this call). Lives in the PREDICT package's
 		// `predict_account` module, NOT the account package. Deployed sig
 		// `packages/predict/sources/predict_account.move:134` — 3 moveCall args

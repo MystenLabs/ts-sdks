@@ -120,9 +120,39 @@ export interface SessionsQueuedOrderTarget {
 	blockScholesValueStore: string;
 	/** The market's `BlockScholesSVIStore`. */
 	blockScholesSviStore: string;
+	/**
+	 * Name a builder code on the order (the `enqueue_*_with_builder` wrappers, from Version 5).
+	 * The session must hold an approval for this code with a max fee at or above
+	 * `feePerContract` ({@link SessionsContract.approveSessionBuilder}), or the wrapper aborts
+	 * `EBuilderNotApproved` / `EBuilderFeeAboveApproved`. Omitted, the order names no code.
+	 */
+	builder?: SessionsQueuedOrderBuilder;
+}
+
+/**
+ * A builder code a queued session order names, and its fee per filled contract in FLOAT_SCALING
+ * of the $1 payout (`50_000_000` = 5 cents). Predict caps the fee at its builder fee cap. `0`
+ * names the code for attribution only: the fill still records `builder_code_id`.
+ */
+export interface SessionsQueuedOrderBuilder {
+	/** The shared `BuilderCode` object ID. */
+	codeId: string;
+	feePerContract: number | bigint;
 }
 
 const U64_MAX = (1n << 64n) - 1n;
+
+// The two arguments a `_with_builder` wrapper adds after the oracle objects.
+function builderArguments(builder: SessionsQueuedOrderBuilder) {
+	if (typeof builder.codeId !== 'string' || builder.codeId.length === 0) {
+		throw new Error(`builder.codeId must be an object ID, got ${String(builder.codeId)}`);
+	}
+	const fee = BigInt(builder.feePerContract);
+	if (fee < 0n || fee > U64_MAX) {
+		throw new Error(`builder.feePerContract must be a u64, got ${fee}`);
+	}
+	return { code: builder.codeId, builderFeePerContract: fee };
+}
 
 // The chain refuses a zero or "unlimited" cap on every queued mint (`EMintCostCapRequired`).
 function assertQueuedMaxCost(maxCost: number | bigint): void {
@@ -278,6 +308,53 @@ export class SessionsContract {
 				}),
 			);
 		};
+	}
+
+	/**
+	 * @description Approve the builder code `session`'s queued orders may name, and the most
+	 * they may charge per contract (`maxFeePerContract`, FLOAT_SCALING of the $1 payout; `0`
+	 * allows attribution only), replacing any earlier approval. Owner-signed, and only for a
+	 * session already authorized, so add it right after {@link authorizeSession} in the same
+	 * transaction. Re-authorizing keeps the approval and `revokeSession` clears it. From
+	 * Version 5.
+	 * @returns A function that takes a Transaction object
+	 */
+	approveSessionBuilder(params: {
+		wrapperId: string;
+		session: string;
+		codeId: string;
+		maxFeePerContract: number | bigint;
+	}) {
+		return (tx: Transaction): void => {
+			tx.add(
+				sessions.approveSessionBuilder({
+					config: this.#generatedConfig,
+					arguments: {
+						wrapper: params.wrapperId,
+						session: params.session,
+						codeId: params.codeId,
+						maxFeePerContract: params.maxFeePerContract,
+					},
+				}),
+			);
+		};
+	}
+
+	/**
+	 * @description Read `session`'s approved builder as `Option<SessionBuilder>` (the code ID
+	 * and the max fee per contract). Compose in a dev-inspect/simulate PTB and decode the
+	 * returned BCS with `sessionsMoveCalls.SessionBuilder`. A session granted before its owner
+	 * approved a code returns `none`, so its orders must not name one.
+	 * @returns A function that takes a Transaction object
+	 */
+	sessionBuilder(params: { wrapperId: string; session: string }) {
+		return (tx: Transaction): TransactionResult =>
+			tx.add(
+				sessions.sessionBuilder({
+					config: this.#generatedConfig,
+					arguments: { wrapper: params.wrapperId, session: params.session },
+				}),
+			);
 	}
 
 	/**
@@ -514,7 +591,8 @@ export class SessionsContract {
 	// every check; the caps below are only the ones a session key should never send by accident.
 	//
 	// They need a config whose `sessionsPackageId` is a Sessions v3 publication, which both
-	// network records are. Sessions v1 and v2 have none of them.
+	// network records are. Sessions v1 and v2 have none of them. Passing `builder` routes each to
+	// its `enqueue_*_with_builder` form, from Version 5, which both network records are too.
 
 	/**
 	 * @description Queue a mint of an exact payout quantity, as `session`. `maxCost` (all-in cap)
@@ -532,20 +610,22 @@ export class SessionsContract {
 		},
 	) {
 		assertQueuedMaxCost(params.maxCost);
-		return (tx: Transaction): TransactionResult =>
-			tx.add(
-				sessions.enqueueExactQuantity({
-					config: this.#generatedConfig,
-					arguments: {
-						...this.#queuedTarget(params),
-						lowerTick: params.lowerTick,
-						higherTick: params.higherTick,
-						quantity: params.quantity,
-						maxCost: params.maxCost,
-						maxProbability: params.maxProbability,
-					},
-				}),
-			);
+		const common = {
+			...this.#queuedTarget(params),
+			lowerTick: params.lowerTick,
+			higherTick: params.higherTick,
+			quantity: params.quantity,
+			maxCost: params.maxCost,
+			maxProbability: params.maxProbability,
+		};
+		const config = this.#generatedConfig;
+		const call = params.builder
+			? sessions.enqueueExactQuantityWithBuilder({
+					config,
+					arguments: { ...common, ...builderArguments(params.builder) },
+				})
+			: sessions.enqueueExactQuantity({ config, arguments: common });
+		return (tx: Transaction): TransactionResult => tx.add(call);
 	}
 
 	/**
@@ -563,20 +643,22 @@ export class SessionsContract {
 		},
 	) {
 		assertQueuedMaxCost(params.maxCost);
-		return (tx: Transaction): TransactionResult =>
-			tx.add(
-				sessions.enqueueExactAmount({
-					config: this.#generatedConfig,
-					arguments: {
-						...this.#queuedTarget(params),
-						lowerTick: params.lowerTick,
-						higherTick: params.higherTick,
-						maxPremium: params.maxPremium,
-						minQuantity: params.minQuantity,
-						maxCost: params.maxCost,
-					},
-				}),
-			);
+		const common = {
+			...this.#queuedTarget(params),
+			lowerTick: params.lowerTick,
+			higherTick: params.higherTick,
+			maxPremium: params.maxPremium,
+			minQuantity: params.minQuantity,
+			maxCost: params.maxCost,
+		};
+		const config = this.#generatedConfig;
+		const call = params.builder
+			? sessions.enqueueExactAmountWithBuilder({
+					config,
+					arguments: { ...common, ...builderArguments(params.builder) },
+				})
+			: sessions.enqueueExactAmount({ config, arguments: common });
+		return (tx: Transaction): TransactionResult => tx.add(call);
 	}
 
 	/**
@@ -593,19 +675,21 @@ export class SessionsContract {
 		},
 	) {
 		assertQueuedMaxCost(params.maxCost);
-		return (tx: Transaction): TransactionResult =>
-			tx.add(
-				sessions.enqueueExactCost({
-					config: this.#generatedConfig,
-					arguments: {
-						...this.#queuedTarget(params),
-						lowerTick: params.lowerTick,
-						higherTick: params.higherTick,
-						maxCost: params.maxCost,
-						minQuantity: params.minQuantity,
-					},
-				}),
-			);
+		const common = {
+			...this.#queuedTarget(params),
+			lowerTick: params.lowerTick,
+			higherTick: params.higherTick,
+			maxCost: params.maxCost,
+			minQuantity: params.minQuantity,
+		};
+		const config = this.#generatedConfig;
+		const call = params.builder
+			? sessions.enqueueExactCostWithBuilder({
+					config,
+					arguments: { ...common, ...builderArguments(params.builder) },
+				})
+			: sessions.enqueueExactCost({ config, arguments: common });
+		return (tx: Transaction): TransactionResult => tx.add(call);
 	}
 
 	/**
@@ -623,19 +707,21 @@ export class SessionsContract {
 			minProceeds: number | bigint;
 		},
 	) {
-		return (tx: Transaction): TransactionResult =>
-			tx.add(
-				sessions.enqueueRedeemOpen({
-					config: this.#generatedConfig,
-					arguments: {
-						...this.#queuedTarget(params),
-						recordId: params.recordId,
-						closeQuantity: params.closeQuantity,
-						minProbability: params.minProbability,
-						minProceeds: params.minProceeds,
-					},
-				}),
-			);
+		const common = {
+			...this.#queuedTarget(params),
+			recordId: params.recordId,
+			closeQuantity: params.closeQuantity,
+			minProbability: params.minProbability,
+			minProceeds: params.minProceeds,
+		};
+		const config = this.#generatedConfig;
+		const call = params.builder
+			? sessions.enqueueRedeemOpenWithBuilder({
+					config,
+					arguments: { ...common, ...builderArguments(params.builder) },
+				})
+			: sessions.enqueueRedeemOpen({ config, arguments: common });
+		return (tx: Transaction): TransactionResult => tx.add(call);
 	}
 
 	// The leading arguments every queued wrapper shares, in the Move order: `(queue, market,
