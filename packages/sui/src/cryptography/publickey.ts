@@ -162,6 +162,7 @@ export function parseSerializedKeypairSignature(serializedSignature: string) {
 		case 'Secp256k1':
 		case 'Secp256r1':
 		case 'MLDSA65':
+		case 'Secp384r1':
 			const size =
 				SIGNATURE_SCHEME_TO_SIZE[signatureScheme as keyof typeof SIGNATURE_SCHEME_TO_SIZE];
 			const signature = bytes.slice(1, bytes.length - size);
