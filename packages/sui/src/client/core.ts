@@ -183,7 +183,7 @@ export abstract class CoreClient extends BaseClient implements SuiClientTypes.Tr
 	/**
 	 * Verifies a personal message or transaction signature on the node; see the top-level
 	 * `client.verifySignature`. `valid: false` means invalid, malformed or not authorized for
-	 * `address`; network and protocol errors throw.
+	 * `address`.
 	 */
 	abstract verifySignature(
 		options: SuiClientTypes.VerifySignatureOptions,

@@ -151,8 +151,7 @@ valid for the account. The alias set is onchain state, so checking it takes a no
   [Online or offline](/sui/cryptography#online-or-offline) for which to choose.
 
 - **With a client, every signature is verified on the node.** 2.x used the client only for zkLogin
-  signatures, so code that already passes one now makes a request per call, and throws for network
-  errors.
+  signatures, so code that already passes one now makes a request per call.
 - **With a client, the public key the verify helpers return may belong to one of the address's
   aliases**, so `publicKey.toSuiAddress()` can differ from `address`. Pass `address`, and use it as
   the account's identity.
