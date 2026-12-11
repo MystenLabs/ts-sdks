@@ -110,8 +110,9 @@ run on 3.0 or keep a 2.x copy of its own.
   `ConsensusObjectOperationNotAllowed` and `PackageIdDoesNotMatch` replace `InvalidBCSBytes`,
   `InvalidUsageOfPureArg`, `SharedObjectOperationNotAllowed` and `PackageIDDoesNotMatch`.
 - **`parseGrpcTransactionResponse` needs `transaction.sender` in the read mask.**
-- **Building or serializing a transaction that calls `0x2::address_alias` throws.** Pass
-  `restrictedMoveCalls: []` to the client constructor, or to `build` or `toJSON`, to allow it. See
+- **Building or serializing a transaction that calls `0x2::address_alias` throws**, because adding
+  an alias lets another address sign for the account. If your app manages aliases, pass
+  `restrictedMoveCalls: []` to the client constructor, or to `build` or `toJSON`. See
   [Restricted Move calls](/sui/transactions/reference#restricted-move-calls).
 
 ### Transports
@@ -130,18 +131,34 @@ run on 3.0 or keep a 2.x copy of its own.
 
 ### Signature verification
 
+An account can now authorize other addresses to sign for it, and remove its original key, through
+[address aliases](/sui/cryptography#address-aliases). A signature from the key an address was
+derived from no longer proves the account authorized it, and a signature from another key can be
+valid for the account. The alias set is onchain state, so checking it takes a node.
+
 - **`verifyPersonalMessageSignature`, `verifyTransactionSignature`,
   `isValidPersonalMessageSignature` and `isValidTransactionSignature` require a `client` or
-  `offline: true`.** Without either it's a type error; at runtime they verify offline and log a
-  warning. With a client, the node verifies the signature and checks zkLogin signatures; with
-  `address`, it also accepts the address's [address aliases](/sui/cryptography#address-aliases), and
-  throws on nodes that can't check them unless you pass `checkAddressAliases: false`. With
-  `offline: true`, zkLogin signatures throw. See
+  `offline: true`.** Pass a `client` to check that the account authorized the signature:
+
+  ```diff
+  - await verifyPersonalMessageSignature(message, signature, { address });
+  + await verifyPersonalMessageSignature(message, signature, { client, address });
+  ```
+
+  Pass `offline: true` instead for the check 2.x made without a client: in process, against the
+  address's own key. It ignores address aliases and throws for zkLogin signatures. With neither
+  option the call is a type error, and at runtime verifies offline and logs a warning. See
   [Online or offline](/sui/cryptography#online-or-offline) for which to choose.
+
+- **With a client, every signature is verified on the node.** 2.x used the client only for zkLogin
+  signatures, so code that already passes one now makes a request per call.
 - **With a client, the public key the verify helpers return may belong to one of the address's
-  aliases.** Use `address`, not `publicKey.toSuiAddress()`, as the account's identity.
-- **`verifyZkLoginSignature` accepts signatures from the address's aliases** and throws on nodes
-  that can't check address aliases. It's deprecated: use `client.core.verifySignature`.
+  aliases**, so `publicKey.toSuiAddress()` can differ from `address`. Pass `address`, and use it as
+  the account's identity.
+- **`verifyZkLoginSignature` is deprecated, and accepts signatures from the address's aliases.** Use
+  `client.core.verifySignature`, which isn't limited to zkLogin signatures.
+
+To accept only the address's own key when verifying on the node, pass `checkAddressAliases: false`.
 
 ## Other packages
 
