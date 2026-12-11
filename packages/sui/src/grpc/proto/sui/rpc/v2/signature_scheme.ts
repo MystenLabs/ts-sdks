@@ -52,4 +52,8 @@ export enum SignatureScheme {
 	 * @generated from protobuf enum value: MLDSA65 = 7;
 	 */
 	MLDSA65 = 7,
+	/**
+	 * @generated from protobuf enum value: SECP384R1 = 9;
+	 */
+	SECP384R1 = 9,
 }
