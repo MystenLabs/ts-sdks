@@ -157,7 +157,7 @@ valid for the account. The alias set is onchain state, so checking it takes a no
   aliases**, so `publicKey.toSuiAddress()` can differ from `address`. Pass `address`, and use it as
   the account's identity.
 - **`verifyZkLoginSignature` is deprecated, and accepts signatures from the address's aliases.** Use
-  `client.core.verifySignature`, which verifies every signature scheme.
+  `client.core.verifySignature`, which isn't limited to zkLogin signatures.
 
 To accept only the address's own key when verifying on the node, pass `checkAddressAliases: false`.
 
