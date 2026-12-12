@@ -333,6 +333,10 @@ export const WithdrawFromSchema = safeEnum({
 		funder: SuiAddress,
 		allowance: ObjectID,
 	}),
+	FrozenAddress: object({
+		seizedFrom: SuiAddress,
+		seizeAuth: ObjectID,
+	}),
 });
 export type WithdrawFrom = InferOutput<typeof WithdrawFromSchema>;
 

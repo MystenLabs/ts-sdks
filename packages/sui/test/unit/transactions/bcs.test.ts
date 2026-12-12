@@ -127,6 +127,15 @@ it('serializes ForwardingAddressRegistryCreate with its upstream enum index', ()
 	).toEqual(new Uint8Array([13]));
 });
 
+it('serializes FreezeListCreate with its upstream enum index', () => {
+	const bytes = EndOfEpochTransactionKind.serialize({ FreezeListCreate: true }).toBytes();
+	expect(bytes).toEqual(new Uint8Array([14]));
+	expect(EndOfEpochTransactionKind.parse(bytes)).toEqual({
+		$kind: 'FreezeListCreate',
+		FreezeListCreate: true,
+	});
+});
+
 it('can serialize transaction data with a programmable transaction', () => {
 	const sui = normalizeSuiAddress('0x2');
 	const txData = {

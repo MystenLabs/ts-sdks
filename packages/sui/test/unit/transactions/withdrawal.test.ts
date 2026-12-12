@@ -11,6 +11,8 @@ const SUI = '0x2::sui::SUI';
 const FUNDER = normalizeSuiAddress('0xf00d');
 const ALLOWANCE = normalizeSuiAddress('0xa110');
 const SPENDER = normalizeSuiAddress('0x5e11');
+const FROZEN = normalizeSuiAddress('0xf0f0');
+const SEIZE_AUTH = normalizeSuiAddress('0x5e12');
 
 describe('tx.withdrawal()', () => {
 	it('defaults to withdrawing from the sender', () => {
@@ -133,8 +135,35 @@ describe('tx.withdrawal()', () => {
 		json.inputs[0].FundsWithdrawal.withdrawFrom = { FutureSource: true };
 
 		expect(() => Transaction.from(JSON.stringify(json))).toThrow(
-			'Unsupported enum variant "FutureSource". Expected one of: "Sender", "Sponsor", "SenderAllowance".',
+			'Unsupported enum variant "FutureSource". Expected one of: "Sender", "Sponsor", "SenderAllowance", "FrozenAddress".',
 		);
+	});
+
+	it('round-trips a FrozenAddress withdrawal through BCS and JSON', async () => {
+		const bytes = bcs.TransactionKind.serialize({
+			ProgrammableTransaction: {
+				inputs: [
+					{
+						FundsWithdrawal: {
+							reservation: { MaxAmountU64: '100' },
+							typeArg: { Balance: SUI },
+							withdrawFrom: { FrozenAddress: { seizedFrom: FROZEN, seizeAuth: SEIZE_AUTH } },
+						},
+					},
+				],
+				commands: [],
+			},
+		}).toBytes();
+
+		const tx = Transaction.fromKind(bytes);
+		expect(tx.getData().inputs[0].FundsWithdrawal?.withdrawFrom).toEqual({
+			$kind: 'FrozenAddress',
+			FrozenAddress: { seizedFrom: FROZEN, seizeAuth: SEIZE_AUTH },
+		});
+
+		const restored = Transaction.from(await tx.toJSON());
+		expect(restored.getData().inputs[0]).toEqual(tx.getData().inputs[0]);
+		expect(await restored.build({ onlyTransactionKind: true })).toEqual(bytes);
 	});
 });
 
@@ -157,6 +186,26 @@ describe('bcs.CallArg', () => {
 		expect(bcs.CallArg.parse(bytes).FundsWithdrawal?.withdrawFrom).toEqual({
 			$kind: 'SenderAllowance',
 			SenderAllowance: { funder: FUNDER, allowance: ALLOWANCE },
+		});
+	});
+
+	it('serializes FrozenAddress as WithdrawFrom variant 3', () => {
+		const callArg = {
+			FundsWithdrawal: {
+				reservation: { MaxAmountU64: '100' },
+				typeArg: { Balance: SUI },
+				withdrawFrom: { FrozenAddress: { seizedFrom: FROZEN, seizeAuth: SEIZE_AUTH } },
+			},
+		};
+		const bytes = bcs.CallArg.serialize(callArg).toBytes();
+
+		const withdrawFrom = bytes.slice(-65);
+		expect(withdrawFrom[0]).toBe(3);
+		expect(bcs.Address.parse(withdrawFrom.slice(1, 33))).toBe(FROZEN);
+		expect(bcs.Address.parse(withdrawFrom.slice(33))).toBe(SEIZE_AUTH);
+		expect(bcs.CallArg.parse(bytes).FundsWithdrawal?.withdrawFrom).toEqual({
+			$kind: 'FrozenAddress',
+			FrozenAddress: { seizedFrom: FROZEN, seizeAuth: SEIZE_AUTH },
 		});
 	});
 });

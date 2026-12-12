@@ -126,7 +126,7 @@ function callArgToGrpcInput(arg: CallArg): Input {
 
 function tsWithdrawFromToGrpc(
 	withdrawFrom: Extract<CallArg, { FundsWithdrawal: unknown }>['FundsWithdrawal']['withdrawFrom'],
-): Pick<FundsWithdrawal, 'source' | 'funder' | 'allowance'> {
+): Pick<FundsWithdrawal, 'source' | 'funder' | 'allowance' | 'seizedFrom' | 'seizeAuth'> {
 	switch (withdrawFrom.$kind) {
 		case 'Sender':
 			return { source: FundsWithdrawal_Source.SENDER };
@@ -137,6 +137,12 @@ function tsWithdrawFromToGrpc(
 				source: FundsWithdrawal_Source.SENDER_ALLOWANCE,
 				funder: withdrawFrom.SenderAllowance.funder,
 				allowance: withdrawFrom.SenderAllowance.allowance,
+			};
+		case 'FrozenAddress':
+			return {
+				source: FundsWithdrawal_Source.FROZEN_ADDRESS,
+				seizedFrom: withdrawFrom.FrozenAddress.seizedFrom,
+				seizeAuth: withdrawFrom.FrozenAddress.seizeAuth,
 			};
 		default:
 			throw new Error(`Unknown WithdrawFrom kind: ${JSON.stringify(withdrawFrom)}`);
@@ -158,6 +164,14 @@ function grpcWithdrawFromToTs(
 			return {
 				$kind: 'SenderAllowance',
 				SenderAllowance: { funder: withdrawal.funder, allowance: withdrawal.allowance },
+			};
+		case FundsWithdrawal_Source.FROZEN_ADDRESS:
+			if (!withdrawal.seizedFrom || !withdrawal.seizeAuth) {
+				throw new Error('FROZEN_ADDRESS withdrawal is missing seizedFrom or seizeAuth');
+			}
+			return {
+				$kind: 'FrozenAddress',
+				FrozenAddress: { seizedFrom: withdrawal.seizedFrom, seizeAuth: withdrawal.seizeAuth },
 			};
 		case FundsWithdrawal_Source.SENDER:
 			return { $kind: 'Sender', Sender: true };

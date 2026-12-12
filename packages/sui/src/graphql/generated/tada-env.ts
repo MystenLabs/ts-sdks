@@ -1246,6 +1246,24 @@ const introspection = {
             "isDeprecated": false
           },
           {
+            "name": "seizeAuth",
+            "type": {
+              "kind": "OBJECT",
+              "name": "Address"
+            },
+            "args": [],
+            "isDeprecated": false
+          },
+          {
+            "name": "seizedFrom",
+            "type": {
+              "kind": "OBJECT",
+              "name": "Address"
+            },
+            "args": [],
+            "isDeprecated": false
+          },
+          {
             "name": "type",
             "type": {
               "kind": "OBJECT",
@@ -4019,6 +4037,10 @@ const introspection = {
           },
           {
             "kind": "OBJECT",
+            "name": "FreezeListCreateTransaction"
+          },
+          {
+            "kind": "OBJECT",
             "name": "RandomnessStateCreateTransaction"
           },
           {
@@ -4902,6 +4924,22 @@ const introspection = {
       {
         "kind": "OBJECT",
         "name": "ForwardingAddressRegistryCreateTransaction",
+        "fields": [
+          {
+            "name": "_",
+            "type": {
+              "kind": "SCALAR",
+              "name": "Boolean"
+            },
+            "args": [],
+            "isDeprecated": false
+          }
+        ],
+        "interfaces": []
+      },
+      {
+        "kind": "OBJECT",
+        "name": "FreezeListCreateTransaction",
         "fields": [
           {
             "name": "_",
@@ -14785,6 +14823,10 @@ const introspection = {
           },
           {
             "name": "SENDER_ALLOWANCE",
+            "isDeprecated": false
+          },
+          {
+            "name": "FROZEN_ADDRESS",
             "isDeprecated": false
           }
         ]

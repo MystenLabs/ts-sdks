@@ -129,7 +129,7 @@ describe('ledger transaction data', () => {
 	it('preserves all nested end-of-epoch variants', () => {
 		const { kind } = parseTransactionBcs(bcsTransaction(cases.EndOfEpochTransaction.bcs));
 		if (kind.$kind !== 'EndOfEpochTransaction') throw new Error('Expected end of epoch');
-		expect(kind.EndOfEpochTransaction).toHaveLength(14);
+		expect(kind.EndOfEpochTransaction).toHaveLength(15);
 		const parsed = bcs.TransactionData.parse(bcsTransaction(cases.EndOfEpochTransaction.bcs)).V1
 			.kind;
 		expect(
@@ -140,7 +140,7 @@ describe('ledger transaction data', () => {
 			$kind: 'BridgeStateCreate',
 			BridgeStateCreate: { chainId: '00000000' },
 		});
-		expect(kind.EndOfEpochTransaction.at(-2)).toEqual({
+		expect(kind.EndOfEpochTransaction.at(-3)).toEqual({
 			$kind: 'WriteAccumulatorStorageCost',
 			WriteAccumulatorStorageCost: { storageCost: '123' },
 		});
