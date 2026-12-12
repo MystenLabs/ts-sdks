@@ -279,9 +279,31 @@ await client.verifySignature({
 });
 ```
 
-`client.getAddressAliases({ address })` returns an account's current alias set and the `objectId` of
-its alias set object. Pass `objectId` to `0x2::address_alias::add`, `remove` or `replace_all` to
-change the set; `0x2::address_alias::enable` creates it.
+`client.getAddressAliases({ address })` returns an account's current alias set. To change it, see
+[Updating Address Aliases](/sui/cryptography/address-aliases).
+
+To sign for an account with one of its aliases, call `forAddress(account)` on the alias's signer. It
+returns an `AccountSigner`, the same as `new AccountSigner(signer, { address })`. Its
+`toSuiAddress()` returns the account's address, so the transaction's sender, and any SDK helper that
+reads the signer's address, uses the account rather than the alias. `getPublicKey()` returns the
+alias's key.
+
+```typescript
+import type { Signer } from '@mysten/sui/cryptography';
+import type { SuiGrpcClient } from '@mysten/sui/grpc';
+import type { Transaction } from '@mysten/sui/transactions';
+
+declare const client: SuiGrpcClient,
+	aliasSigner: Signer,
+	accountAddress: string,
+	transaction: Transaction;
+
+const signer = aliasSigner.forAddress(accountAddress);
+await signer.signAndExecuteTransaction({ transaction, client });
+```
+
+Use it on signers that hold the alias's key, like key pairs and KMS signers. Don't call it on wallet
+signers such as dApp Kit's `CurrentAccountSigner`: the wallet already reports the account's address.
 
 ## Choosing an implementation
 

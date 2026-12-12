@@ -226,7 +226,7 @@ async function checkSignature(
 	return { publicKey };
 }
 
-function parseSignature(signature: string, options: { client?: ClientWithCoreApi } = {}) {
+export function parseSignature(signature: string, options: { client?: ClientWithCoreApi } = {}) {
 	const parsedSignature = parseSerializedSignature(signature);
 
 	if (parsedSignature.signatureScheme === 'MultiSig') {

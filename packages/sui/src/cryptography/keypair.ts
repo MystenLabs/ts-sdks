@@ -13,6 +13,7 @@ import type { SignatureScheme } from './signature-scheme.js';
 import { toSerializedSignature } from './signature.js';
 import type { Transaction } from '../transactions/Transaction.js';
 import type { ClientWithCoreApi, SuiClientTypes } from '../client/index.js';
+import { isValidSuiAddress, normalizeSuiAddress } from '../utils/sui-types.js';
 
 export const PRIVATE_KEY_SIZE = 32;
 export const LEGACY_PRIVATE_KEY_SIZE = 64;
@@ -105,6 +106,14 @@ export abstract class Signer {
 	}
 
 	/**
+	 * Signs for `address`, an account that has this signer's address as an alias. The same as
+	 * `new AccountSigner(this, { address })`.
+	 */
+	forAddress(address: string): AccountSigner {
+		return new AccountSigner(this, { address });
+	}
+
+	/**
 	 * Get the key scheme of the keypair: Secp256k1 or ED25519
 	 */
 	abstract getKeyScheme(): SignatureScheme;
@@ -120,6 +129,60 @@ export abstract class Keypair extends Signer {
 	 * This returns the Bech32 secret key string for this keypair.
 	 */
 	abstract getSecretKey(): string;
+}
+
+/**
+ * Signs for an account with the key of one of its address aliases. `toSuiAddress()` returns the
+ * account's address, so transactions and SDK helpers that use the signer's address act as the
+ * account. `getPublicKey()` and signing come from the wrapped signer.
+ */
+export class AccountSigner extends Signer {
+	#signer: Signer;
+	#address: string;
+
+	constructor(signer: Signer, { address }: { address: string }) {
+		super();
+		if (!address || !isValidSuiAddress(normalizeSuiAddress(address))) {
+			throw new Error(`Invalid account address: ${address}`);
+		}
+		this.#signer = signer;
+		this.#address = normalizeSuiAddress(address);
+	}
+
+	override toSuiAddress(): string {
+		return this.#address;
+	}
+
+	override getKeyScheme(): SignatureScheme {
+		return this.#signer.getKeyScheme();
+	}
+
+	override getPublicKey(): PublicKey {
+		return this.#signer.getPublicKey();
+	}
+
+	// Every signing method is delegated, not just `sign`: ZkLoginSigner and PasskeyKeypair override
+	// `signWithIntent`, and MultiSigSigner overrides `signTransaction` and `signPersonalMessage`.
+	override sign(bytes: Uint8Array) {
+		return this.#signer.sign(bytes);
+	}
+
+	override signWithIntent(bytes: Uint8Array, intent: IntentScope) {
+		return this.#signer.signWithIntent(bytes, intent);
+	}
+
+	override signTransaction(bytes: Uint8Array) {
+		return this.#signer.signTransaction(bytes);
+	}
+
+	override signPersonalMessage(bytes: Uint8Array) {
+		return this.#signer.signPersonalMessage(bytes);
+	}
+
+	/** Wraps the inner signer, so wrappers don't nest. */
+	override forAddress(address: string): AccountSigner {
+		return new AccountSigner(this.#signer, { address });
+	}
 }
 
 /**
