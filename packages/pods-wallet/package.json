@@ -1,0 +1,55 @@
+{
+	"name": "@mysten/pods-wallet",
+	"version": "0.0.0",
+	"description": "Wallet adapter for Pods, the Sui multisig web app",
+	"license": "Apache-2.0",
+	"author": "Mysten Labs <build@mystenlabs.com>",
+	"type": "module",
+	"main": "./dist/index.mjs",
+	"types": "./dist/index.d.mts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.mts",
+			"import": "./dist/index.mjs",
+			"default": "./dist/index.mjs"
+		}
+	},
+	"sideEffects": false,
+	"files": [
+		"CHANGELOG.md",
+		"dist"
+	],
+	"scripts": {
+		"test": "vitest run",
+		"clean": "rm -rf tsconfig.tsbuildinfo ./dist",
+		"build": "rm -rf dist && tsc --noEmit && tsdown",
+		"prettier:check": "prettier -c --ignore-unknown .",
+		"prettier:fix": "prettier -w --ignore-unknown .",
+		"oxlint:check": "oxlint  .",
+		"oxlint:fix": "oxlint --fix",
+		"lint": "pnpm run oxlint:check && pnpm run prettier:check",
+		"lint:fix": "pnpm run oxlint:fix && pnpm run prettier:fix"
+	},
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/MystenLabs/ts-sdks.git"
+	},
+	"bugs": {
+		"url": "https://github.com/mystenlabs/ts-sdks/issues"
+	},
+	"homepage": "https://github.com/MystenLabs/ts-sdks/tree/main/packages/pods-wallet#readme",
+	"devDependencies": {
+		"@types/node": "^26.2.0",
+		"typescript": "^7.0.2",
+		"vitest": "^4.1.12"
+	},
+	"dependencies": {
+		"@mysten/utils": "workspace:^",
+		"@mysten/wallet-standard": "workspace:^",
+		"@mysten/window-wallet-core": "workspace:^",
+		"valibot": "^1.4.2"
+	},
+	"peerDependencies": {
+		"@mysten/sui": "workspace:^"
+	}
+}

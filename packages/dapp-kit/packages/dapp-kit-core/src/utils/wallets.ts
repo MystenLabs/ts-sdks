@@ -4,6 +4,8 @@
 import {
 	StandardConnect,
 	StandardEvents,
+	SuiSignAndExecuteTransaction,
+	SuiSignAndExecuteTransactionBlock,
 	SuiSignTransaction,
 	SuiSignTransactionBlock,
 	WALLET_STANDARD_ERROR__FEATURES__WALLET_ACCOUNT_CHAIN_UNSUPPORTED,
@@ -21,7 +23,16 @@ import {
 
 export const requiredWalletFeatures = [StandardConnect, StandardEvents] as const;
 
-export const signingFeatures = [SuiSignTransaction, SuiSignTransactionBlock] as const;
+/**
+ * A wallet is listed if it supports one of these: it can sign transactions, or at least sign and
+ * execute them. Multisig wallets such as Pods can only sign and execute.
+ */
+export const transactionFeatures = [
+	SuiSignTransaction,
+	SuiSignTransactionBlock,
+	SuiSignAndExecuteTransaction,
+	SuiSignAndExecuteTransactionBlock,
+] as const;
 
 export function getWalletUniqueIdentifier(walletHandle: UiWalletHandle) {
 	const underlyingWallet = getWalletForHandle(walletHandle);
