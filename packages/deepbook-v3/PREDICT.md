@@ -384,6 +384,34 @@ tx.add(
 A revoked or expired key aborts `sessions::ESessionNotAuthorized`, which `describePredictError`
 explains along with the other Sessions and account aborts.
 
+#### Naming a builder code on a queued order
+
+An app counts its order flow, and can charge a fee, by naming its `BuilderCode` on each order. Pass
+`builder` to a `queueTx.enqueue*` thunk (`{ codeId, feePerContractRaw }`) or a
+`SessionsContract.enqueue*` wrapper (`{ codeId, feePerContract }`), and it calls the
+`enqueue_*_with_builder` form instead. The fee is per filled contract, in FLOAT_SCALING of the $1
+payout (`50_000_000` = 5 cents), capped by `ProtocolConfig`'s builder fee cap and paid to the code
+at the fill. A fee of `0` charges nothing and still records the code as `builder_code_id` on
+`OrderMinted` / `LiveOrderRedeemed`. The code's owner claims the fees with
+`builderCodeMoveCalls.claimAllBuilderFees`.
+
+```ts
+const CODE = '0x…'; // your BuilderCode
+tx.add(
+	queueTx.enqueueExactCost(toOrdersConfig(cfg), {
+		...order,
+		builder: { codeId: CODE, feePerContractRaw: 0n },
+	}),
+);
+```
+
+A session key may only name a code its owner approved, at a fee at or below the approved max. Add
+`sessions.approveSessionBuilder({ wrapperId, session, codeId, maxFeePerContract })` right after
+`authorizeSession` in the owner-signed transaction. `sessions.sessionBuilder` reads the approval
+back, so an app can send plain orders for a session granted before it approved a code. The
+account-level `setBuilderCode` is kept for compatibility only: the attached code earns no fee and
+fills don't record it.
+
 ## ⚠ Slippage defaults are UNCAPPED
 
 `mint` mirrors the chain's semantics: when you omit `maxCost` and `maxProbability`, the mint is

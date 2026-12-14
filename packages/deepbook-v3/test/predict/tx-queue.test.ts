@@ -311,6 +311,129 @@ describe('queued sells', () => {
 	});
 });
 
+describe('queued orders that name a builder code', () => {
+	const CODE = '0x' + 'bc'.repeat(32);
+	const builder = { codeId: CODE, feePerContractRaw: 0n };
+
+	test('enqueueExactCost with a builder calls the _with_builder form: code and fee after bs_svi', () => {
+		const tx = build(
+			enqueueExactCost(config, {
+				...target,
+				lowerTick: 1n,
+				higherTick: 2n,
+				maxCostRaw: 5_000_000n,
+				minQuantityRaw: 7_000_000n,
+				builder: { codeId: CODE, feePerContractRaw: 50_000_000n },
+			}),
+		);
+		expect(moveCallTargets(tx)).toEqual([
+			'account::generate_auth',
+			'queue::enqueue_exact_cost_with_builder',
+		]);
+		const enqueue = call(tx, 1);
+		expect(id(enqueue.package)).toBe(id(ORDERS_PKG));
+		// queue, market, wrapper, auth, desk, config, propbook_registry, pyth, bs_values, bs_svi,
+		// code, builder_fee_per_contract, lower_tick, higher_tick, max_cost, min_quantity, …
+		expect(objectId(tx, 1, 0)).toBe(id(QUEUE));
+		expect(enqueue.arguments[3]).toEqual({ $kind: 'Result', Result: 0 });
+		expect(objectId(tx, 1, 9)).toBe(id(btc.blockScholesSviStore));
+		expect(objectId(tx, 1, 10)).toBe(id(CODE));
+		expect([11, 12, 13, 14, 15].map((i) => pure(tx, 1, i))).toEqual([
+			b64(50_000_000n),
+			b64(1n),
+			b64(2n),
+			b64(5_000_000n),
+			b64(7_000_000n),
+		]);
+		expect(objectId(tx, 1, 16)).toBe(id('0xacc'));
+		expect(objectId(tx, 1, 17)).toBe(id('0x6'));
+		expect(enqueue.arguments).toHaveLength(18);
+	});
+
+	test('every queued placement routes to its _with_builder form, keeping its limits in order', () => {
+		const quantity = build(
+			enqueueExactQuantity(config, {
+				...target,
+				lowerTick: 1n,
+				higherTick: 2n,
+				quantityRaw: 3n,
+				maxCostRaw: 4n,
+				maxProbabilityRaw: 5n,
+				builder,
+			}),
+		);
+		expect(moveCallTargets(quantity)[1]).toBe('queue::enqueue_exact_quantity_with_builder');
+		expect(objectId(quantity, 1, 10)).toBe(id(CODE));
+		expect([11, 12, 13, 14, 15, 16].map((i) => pure(quantity, 1, i))).toEqual(
+			[0n, 1n, 2n, 3n, 4n, 5n].map(b64),
+		);
+
+		const amount = build(
+			enqueueExactAmount(config, {
+				...target,
+				lowerTick: 1n,
+				higherTick: 2n,
+				maxPremiumRaw: 3_000_000n,
+				minQuantityRaw: 4_000_000n,
+				maxCostRaw: 3_500_000n,
+				builder,
+			}),
+		);
+		expect(moveCallTargets(amount)[1]).toBe('queue::enqueue_exact_amount_with_builder');
+		expect(objectId(amount, 1, 10)).toBe(id(CODE));
+		expect([11, 14, 15, 16].map((i) => pure(amount, 1, i))).toEqual(
+			[0n, 3_000_000n, 4_000_000n, 3_500_000n].map(b64),
+		);
+
+		const sell = build(
+			enqueueRedeemOpen(config, {
+				...target,
+				recordId: 42n,
+				closeQuantityRaw: 2_000_000n,
+				minProbabilityRaw: 350_000_000n,
+				minProceedsRaw: 700_000n,
+				builder,
+			}),
+		);
+		expect(moveCallTargets(sell)).toEqual([
+			'account::generate_auth',
+			'queue::enqueue_redeem_open_with_builder',
+		]);
+		expect(objectId(sell, 1, 10)).toBe(id(CODE));
+		expect([11, 12, 13, 14, 15].map((i) => pure(sell, 1, i))).toEqual(
+			[0n, 42n, 2_000_000n, 350_000_000n, 700_000n].map(b64),
+		);
+	});
+
+	test('a fee that is not a u64 bigint, or a missing code, is refused before any PTB is built', () => {
+		const order = {
+			...target,
+			lowerTick: 1n,
+			higherTick: 2n,
+			maxCostRaw: 5_000_000n,
+			minQuantityRaw: 0n,
+		};
+		for (const feePerContractRaw of [-1n, U64_MAX + 1n, 5 as unknown as bigint]) {
+			expect(() =>
+				enqueueExactCost(config, { ...order, builder: { codeId: CODE, feePerContractRaw } }),
+			).toThrow(PredictInputError);
+		}
+		expect(() =>
+			enqueueExactCost(config, { ...order, builder: { codeId: '', feePerContractRaw: 0n } }),
+		).toThrow(PredictInputError);
+		expect(() =>
+			enqueueRedeemOpen(config, {
+				...target,
+				recordId: 1n,
+				closeQuantityRaw: 1n,
+				minProbabilityRaw: 0n,
+				minProceedsRaw: 0n,
+				builder: { codeId: CODE, feePerContractRaw: -1n },
+			}),
+		).toThrow(PredictInputError);
+	});
+});
+
 describe('refunds, rebalance and the keeper steps', () => {
 	test('refund needs no auth: queue, market, desk, config, max_orders, deny list, clock', () => {
 		const tx = build(refund(config, { expiryMarketId: MARKET, maxOrders: 100n }));

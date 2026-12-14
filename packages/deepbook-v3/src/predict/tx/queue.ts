@@ -40,6 +40,10 @@ const authed = {
 	enqueueExactAmount: withAuth(queue.enqueueExactAmount),
 	enqueueExactCost: withAuth(queue.enqueueExactCost),
 	enqueueRedeemOpen: withAuth(queue.enqueueRedeemOpen),
+	enqueueExactQuantityWithBuilder: withAuth(queue.enqueueExactQuantityWithBuilder),
+	enqueueExactAmountWithBuilder: withAuth(queue.enqueueExactAmountWithBuilder),
+	enqueueExactCostWithBuilder: withAuth(queue.enqueueExactCostWithBuilder),
+	enqueueRedeemOpenWithBuilder: withAuth(queue.enqueueRedeemOpenWithBuilder),
 };
 
 /** One market's queue. */
@@ -61,9 +65,25 @@ export function queueIdOf(
 	return args.queueId ?? deriveQueueId(config.queueRegistry, args.expiryMarketId);
 }
 
-/** The market, queue and account every queued order names. */
+/**
+ * A builder code a queued order names (`queue::enqueue_*_with_builder`). The fill charges
+ * `min(feePerContractRaw, builder fee cap)` per filled contract and pays it to the code, which only
+ * the code's owner can claim (`builder_code::claim_all_builder_fees`). A refund pays none. `0n`
+ * names the code for attribution only: the fill's `OrderMinted` / `LiveOrderRedeemed` still
+ * records `builder_code_id`, and nothing is charged.
+ */
+export interface QueuedOrderBuilder {
+	/** The shared `BuilderCode` object ID. */
+	codeId: string;
+	/** The fee per filled contract, in FLOAT_SCALING of the $1 payout (`50_000_000n` = 5 cents). */
+	feePerContractRaw: bigint;
+}
+
+/** The market, queue and account every queued order names, and the optional builder code. */
 interface QueuedOrderTarget extends MarketFeeds, QueueTarget {
 	wrapperId: string;
+	/** Name a builder code on the order. Omitted, the order names none and pays no builder fee. */
+	builder?: QueuedOrderBuilder;
 }
 
 // The leading arguments every placement shares, after `queue` and `market`.
@@ -94,12 +114,24 @@ function assertU64(value: bigint, name: string): void {
 	}
 }
 
+// The two arguments a `_with_builder` enqueue adds after the oracle objects.
+function builderArguments(builder: QueuedOrderBuilder) {
+	if (typeof builder.codeId !== 'string' || builder.codeId.length === 0) {
+		throw new PredictInputError(
+			`builder.codeId must be an object ID, got ${String(builder.codeId)}`,
+		);
+	}
+	assertU64(builder.feePerContractRaw, 'builder.feePerContractRaw');
+	return { code: builder.codeId, builderFeePerContract: builder.feePerContractRaw };
+}
+
 /**
  * Queue a mint of an exact payout quantity, priced at Pyth's signed price for its τ
  * (`queue::enqueue_exact_quantity`). Returns the record ID (u64). `maxCostRaw` (all-in cap) and
  * `maxProbabilityRaw` (entry-probability cap, at most 1e9) are required: there is no "unlimited"
  * default on the queued path. Escrows `min(max_cost, quantity, available − fee)` plus the order
- * fee. Command order is auth → enqueue.
+ * fee. Command order is auth → enqueue. With `builder`, it calls
+ * `queue::enqueue_exact_quantity_with_builder` instead (see {@link QueuedOrderBuilder}).
  */
 export function enqueueExactQuantity(
 	config: OrdersGeneratedConfig,
@@ -122,17 +154,20 @@ export function enqueueExactQuantity(
 			`maxProbabilityRaw must be in (0, 1e9], got ${String(args.maxProbabilityRaw)}`,
 		);
 	}
-	return authed.enqueueExactQuantity({
-		config,
-		arguments: {
-			...placement(config, args),
-			lowerTick: args.lowerTick,
-			higherTick: args.higherTick,
-			quantity: args.quantityRaw,
-			maxCost: args.maxCostRaw,
-			maxProbability: args.maxProbabilityRaw,
-		},
-	});
+	const common = {
+		...placement(config, args),
+		lowerTick: args.lowerTick,
+		higherTick: args.higherTick,
+		quantity: args.quantityRaw,
+		maxCost: args.maxCostRaw,
+		maxProbability: args.maxProbabilityRaw,
+	};
+	return args.builder
+		? authed.enqueueExactQuantityWithBuilder({
+				config,
+				arguments: { ...common, ...builderArguments(args.builder) },
+			})
+		: authed.enqueueExactQuantity({ config, arguments: common });
 }
 
 /**
@@ -141,7 +176,7 @@ export function enqueueExactQuantity(
  * `maxCostRaw`. Escrows `min(max_cost, available − fee)` plus the order fee. Returns the record
  * ID. Command order is auth → enqueue. `maxPremiumRaw` below the minimum premium (1 USDC) is
  * refused: the fill could never buy enough premium, so Predict's admission dry run would abort
- * `EOrderFailsLimits`.
+ * `EOrderFailsLimits`. With `builder`, it calls `queue::enqueue_exact_amount_with_builder` instead.
  */
 export function enqueueExactAmount(
 	config: OrdersGeneratedConfig,
@@ -161,24 +196,28 @@ export function enqueueExactAmount(
 			`maxPremiumRaw ${args.maxPremiumRaw} is below the ${MIN_PREMIUM} minimum premium (EOrderFailsLimits)`,
 		);
 	}
-	return authed.enqueueExactAmount({
-		config,
-		arguments: {
-			...placement(config, args),
-			lowerTick: args.lowerTick,
-			higherTick: args.higherTick,
-			maxPremium: args.maxPremiumRaw,
-			minQuantity: args.minQuantityRaw,
-			maxCost: args.maxCostRaw,
-		},
-	});
+	const common = {
+		...placement(config, args),
+		lowerTick: args.lowerTick,
+		higherTick: args.higherTick,
+		maxPremium: args.maxPremiumRaw,
+		minQuantity: args.minQuantityRaw,
+		maxCost: args.maxCostRaw,
+	};
+	return args.builder
+		? authed.enqueueExactAmountWithBuilder({
+				config,
+				arguments: { ...common, ...builderArguments(args.builder) },
+			})
+		: authed.enqueueExactAmount({ config, arguments: common });
 }
 
 /**
  * Queue an all-in-budget mint (`queue::enqueue_exact_cost`): sized at τ so the all-in cost fits
  * `maxCostRaw`, at least `minQuantityRaw`. `maxCostRaw` is the budget and must be a real cap.
  * Escrows `min(max_cost, available − fee)` plus the order fee. Returns the record ID. Command
- * order is auth → enqueue.
+ * order is auth → enqueue. With `builder`, it calls `queue::enqueue_exact_cost_with_builder`
+ * instead, and the builder fee counts inside `maxCostRaw`.
  */
 export function enqueueExactCost(
 	config: OrdersGeneratedConfig,
@@ -191,16 +230,19 @@ export function enqueueExactCost(
 ): (tx: Transaction) => TransactionResult {
 	assertMaxCost(args.maxCostRaw);
 	assertU64(args.minQuantityRaw, 'minQuantityRaw');
-	return authed.enqueueExactCost({
-		config,
-		arguments: {
-			...placement(config, args),
-			lowerTick: args.lowerTick,
-			higherTick: args.higherTick,
-			maxCost: args.maxCostRaw,
-			minQuantity: args.minQuantityRaw,
-		},
-	});
+	const common = {
+		...placement(config, args),
+		lowerTick: args.lowerTick,
+		higherTick: args.higherTick,
+		maxCost: args.maxCostRaw,
+		minQuantity: args.minQuantityRaw,
+	};
+	return args.builder
+		? authed.enqueueExactCostWithBuilder({
+				config,
+				arguments: { ...common, ...builderArguments(args.builder) },
+			})
+		: authed.enqueueExactCost({ config, arguments: common });
 }
 
 /**
@@ -210,7 +252,9 @@ export function enqueueExactCost(
  * and belong to this account. `minProbabilityRaw` and `minProceedsRaw` are the close-side floors
  * at τ and are required (`0n` disables either, so pass it on purpose). Escrows only the order
  * fee. Returns the new record ID, which holds the position until the sell fills or refunds.
- * Command order is auth → enqueue.
+ * Command order is auth → enqueue. With `builder`, it calls
+ * `queue::enqueue_redeem_open_with_builder` instead: the fill takes the builder fee out of the
+ * proceeds, and `minProceedsRaw` is checked net of it.
  */
 export function enqueueRedeemOpen(
 	config: OrdersGeneratedConfig,
@@ -229,16 +273,19 @@ export function enqueueRedeemOpen(
 			`closeQuantityRaw must be above 0, got ${String(args.closeQuantityRaw)}`,
 		);
 	}
-	return authed.enqueueRedeemOpen({
-		config,
-		arguments: {
-			...placement(config, args),
-			recordId: args.recordId,
-			closeQuantity: args.closeQuantityRaw,
-			minProbability: args.minProbabilityRaw,
-			minProceeds: args.minProceedsRaw,
-		},
-	});
+	const common = {
+		...placement(config, args),
+		recordId: args.recordId,
+		closeQuantity: args.closeQuantityRaw,
+		minProbability: args.minProbabilityRaw,
+		minProceeds: args.minProceedsRaw,
+	};
+	return args.builder
+		? authed.enqueueRedeemOpenWithBuilder({
+				config,
+				arguments: { ...common, ...builderArguments(args.builder) },
+			})
+		: authed.enqueueRedeemOpen({ config, arguments: common });
 }
 
 /**
