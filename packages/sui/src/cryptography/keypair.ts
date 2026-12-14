@@ -22,6 +22,10 @@ export const SUI_PRIVATE_KEY_PREFIX = 'suiprivkey';
 // bech32 rejects strings over 90 characters by default, and a Secp384r1 key encodes to 96.
 const SUI_PRIVATE_KEY_MAX_LENGTH = 96;
 
+function privateKeySize(scheme: SignatureScheme) {
+	return scheme === 'Secp384r1' ? SECP384R1_PRIVATE_KEY_SIZE : PRIVATE_KEY_SIZE;
+}
+
 export type ParsedKeypair = {
 	scheme: SignatureScheme;
 	secretKey: Uint8Array;
@@ -143,6 +147,9 @@ export function decodeSuiPrivateKey(value: string): ParsedKeypair {
 	const secretKey = extendedSecretKey.slice(1);
 	const signatureScheme =
 		SIGNATURE_FLAG_TO_SCHEME[extendedSecretKey[0] as keyof typeof SIGNATURE_FLAG_TO_SCHEME];
+	if (secretKey.length !== privateKeySize(signatureScheme)) {
+		throw new Error('Invalid bytes length');
+	}
 
 	return {
 		scheme: signatureScheme,
@@ -156,8 +163,7 @@ export function decodeSuiPrivateKey(value: string): ParsedKeypair {
  * Secp384r1) and its signature scheme.
  */
 export function encodeSuiPrivateKey(bytes: Uint8Array, scheme: SignatureScheme): string {
-	const expectedSize = scheme === 'Secp384r1' ? SECP384R1_PRIVATE_KEY_SIZE : PRIVATE_KEY_SIZE;
-	if (bytes.length !== expectedSize) {
+	if (bytes.length !== privateKeySize(scheme)) {
 		throw new Error('Invalid bytes length');
 	}
 	const flag = SIGNATURE_SCHEME_TO_FLAG[scheme];

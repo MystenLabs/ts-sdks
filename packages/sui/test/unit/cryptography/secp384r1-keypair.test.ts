@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { fromHex, toBase64, toHex } from '@mysten/bcs';
+import { bech32 } from '@scure/base';
 import { describe, expect, it } from 'vitest';
 
 import { bcs } from '../../../src/bcs/index.js';
@@ -13,7 +14,11 @@ import {
 } from '../../../src/cryptography/index.js';
 import { Ed25519Keypair } from '../../../src/keypairs/ed25519/index.js';
 import { Secp384r1Keypair } from '../../../src/keypairs/secp384r1/index.js';
-import { MultiSigPublicKey, parsePartialSignatures } from '../../../src/multisig/index.js';
+import {
+	MultiSigPublicKey,
+	MultiSigSigner,
+	parsePartialSignatures,
+} from '../../../src/multisig/index.js';
 import {
 	verifyPersonalMessageSignature,
 	verifyTransactionSignature,
@@ -148,6 +153,16 @@ describe('secp384r1-keypair', () => {
 		expect(() => encodeSuiPrivateKey(new Uint8Array(48), 'ED25519')).toThrow(
 			'Invalid bytes length',
 		);
+
+		// `flag || key` with a key of the other scheme's size.
+		const suiPrivateKey = (flag: number, size: number) =>
+			bech32.encode(
+				'suiprivkey',
+				bech32.toWords(new Uint8Array([flag, ...new Uint8Array(size).fill(1)])),
+				96,
+			);
+		expect(() => decodeSuiPrivateKey(suiPrivateKey(0x00, 48))).toThrow('Invalid bytes length');
+		expect(() => decodeSuiPrivateKey(suiPrivateKey(0x09, 32))).toThrow('Invalid bytes length');
 	});
 });
 
@@ -202,5 +217,42 @@ describe('Multisig with Secp384r1 members', () => {
 			address: publicKey.toSuiAddress(),
 		});
 		expect(signer.toSuiAddress()).toEqual(publicKey.toSuiAddress());
+	});
+
+	it('signs a transaction with MultiSigSigner', async () => {
+		const ed25519 = Ed25519Keypair.fromSecretKey(new Uint8Array(32).fill(1));
+		const secp384r1 = Secp384r1Keypair.fromSecretKey(fromHex(SECRET_KEY));
+		const publicKey = MultiSigPublicKey.fromPublicKeys({
+			threshold: 2,
+			publicKeys: [
+				{ publicKey: ed25519.getPublicKey(), weight: 1 },
+				{ publicKey: secp384r1.getPublicKey(), weight: 1 },
+			],
+		});
+
+		const { signature, bytes } = await new MultiSigSigner(publicKey, [
+			ed25519,
+			secp384r1,
+		]).signTransaction(TX_BYTES);
+		expect(bytes).toEqual(toBase64(TX_BYTES));
+		expect(await publicKey.verifyTransaction(TX_BYTES, signature)).toBe(true);
+
+		const signer = await verifyTransactionSignature(TX_BYTES, signature, {
+			offline: true,
+			address: publicKey.toSuiAddress(),
+		});
+		expect(signer.toSuiAddress()).toEqual(publicKey.toSuiAddress());
+
+		// The Secp384r1 partial is the same signature the Rust implementation produces.
+		const parsed = parseSerializedSignature(signature);
+		if (parsed.signatureScheme !== 'MultiSig') {
+			throw new Error(`expected a MultiSig signature, got ${parsed.signatureScheme}`);
+		}
+		const partials = parsePartialSignatures(parsed.multisig);
+		expect(partials.map((p) => p.signatureScheme)).toEqual(['ED25519', 'Secp384r1']);
+		expect(toHex(partials[1].signature)).toEqual(RUST_SIGNATURE);
+
+		const otherTx = new Uint8Array([4, 0x70, 0x33, 0x38, 0x35]);
+		expect(await publicKey.verifyTransaction(otherTx, signature)).toBe(false);
 	});
 });
