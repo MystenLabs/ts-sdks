@@ -1,5 +1,18 @@
 # @mysten/wallet-standard
 
+## 0.23.0
+
+### Minor Changes
+
+- 8d888b1: Decode the coin regulation variants that Sui protocol v146 puts on chain:
+  `EndOfEpochTransactionKind::FreezeListCreate` and the `FrozenAddress { seizedFrom, seizeAuth }`
+  funds withdrawal source. BCS, the transaction input schema, and the gRPC and GraphQL clients read
+  and write both, and the gRPC types and GraphQL schema are regenerated to include them. Coin and
+  gas selection count a `FrozenAddress` withdrawal against the seized address.
+
+  The deprecated JSON-RPC wallet-standard types and the wallet-sdk JSON-RPC mappers represent the
+  new withdrawal source as `{ frozenAddress: { seizedFrom, seizeAuth } }`.
+
 ## 0.22.5
 
 ## 0.22.4

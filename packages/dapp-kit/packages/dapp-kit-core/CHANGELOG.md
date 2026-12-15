@@ -1,5 +1,12 @@
 # @mysten/dapp-kit-core
 
+## 2.0.6
+
+### Patch Changes
+
+- Updated dependencies [8d888b1]
+  - @mysten/wallet-standard@0.23.0
+
 ## 2.0.5
 
 ### Patch Changes

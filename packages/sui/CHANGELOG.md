@@ -1,5 +1,24 @@
 # @mysten/sui.js
 
+## 3.2.0
+
+### Minor Changes
+
+- 8d888b1: Decode the coin regulation variants that Sui protocol v146 puts on chain:
+  `EndOfEpochTransactionKind::FreezeListCreate` and the `FrozenAddress { seizedFrom, seizeAuth }`
+  funds withdrawal source. BCS, the transaction input schema, and the gRPC and GraphQL clients read
+  and write both, and the gRPC types and GraphQL schema are regenerated to include them. Coin and
+  gas selection count a `FrozenAddress` withdrawal against the seized address.
+
+  The deprecated JSON-RPC wallet-standard types and the wallet-sdk JSON-RPC mappers represent the
+  new withdrawal source as `{ frozenAddress: { seizedFrom, seizeAuth } }`.
+
+- cb88e7e: Add `SECP384R1` to the gRPC `SignatureScheme` enum (`GrpcTypes.SignatureScheme`).
+- 1e1cb5a: Add Secp384r1 (NIST P-384 ECDSA) keypairs and public keys at
+  `@mysten/sui/keypairs/secp384r1`, with signature scheme flag `0x09`, 48-byte `suiprivkey` secret
+  keys, and Secp384r1 members in multisig. `decodeSuiPrivateKey` now rejects a secret key whose
+  length does not match its scheme.
+
 ## 3.1.2
 
 ### Patch Changes
