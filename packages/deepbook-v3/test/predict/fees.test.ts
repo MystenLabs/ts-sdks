@@ -228,8 +228,13 @@ describe('decodeUnderlyingFeesUpdates', () => {
 		expect(
 			decodeUnderlyingFeesUpdates(cfg, { events: [event(PREDICT_V5, ETH_FEES, BANDS)] }),
 		).toEqual([]);
+		// A config that records no Version 6 package, as Mainnet's did before it upgraded.
+		const unrecorded = {
+			...MAINNET_CONFIG,
+			packages: { ...MAINNET_CONFIG.packages, predictUnderlyingFees: undefined },
+		};
 		expect(() =>
-			decodeUnderlyingFeesUpdates(MAINNET_CONFIG, { events: [event(PREDICT_V6, ETH_FEES, BANDS)] }),
+			decodeUnderlyingFeesUpdates(unrecorded, { events: [event(PREDICT_V6, ETH_FEES, BANDS)] }),
 		).toThrow(PredictInputError);
 	});
 });

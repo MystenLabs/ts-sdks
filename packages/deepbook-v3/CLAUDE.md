@@ -289,7 +289,7 @@ pnpm --filter @mysten/deepbook-v3 sync-deployment
   `fee_incentive_subsidy_rate`. The chain quotes (`quote_mint*`) price the per-underlying rate
   themselves once the call target is Version 6.
 - `decode.underlyingFeesUpdates` matches against `packages.predictUnderlyingFees`, the package that
-  introduced the event (Testnet v11). Mainnet leaves it unset until Version 6 ships there.
+  introduced the event (Mainnet v6, Testnet v11).
 
 ### Predict underlyings
 
@@ -545,3 +545,5 @@ Track significant updates to this file:
   underlying (DBU-1328)
 - **2026-12**: Version 6 per-underlying fee schedules: Testnet v11 ids, version mirrors 6 / 3, the
   per-underlying incentive read, schedule read and decoder (DBU-1351)
+- **2026-12**: Mainnet on Version 6: Predict v6, `deepbook_predict_orders` v3 and Sessions v5 ids,
+  Mainnet pins 6 / 3 (DBU-1356)

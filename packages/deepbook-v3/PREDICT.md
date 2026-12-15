@@ -781,20 +781,22 @@ Move-call targets resolve from the config's package ids, so a deployment of your
 passing `config` — `predict({ network, config })` or
 `new PredictClient({ client, network, config })` — and `network` is then not consulted.
 
-Mainnet runs Predict **v5**, with `deepbook_predict_orders`, `deepbook_predict_math` and `account`
-at v2 and Sessions at **v3**. Testnet runs Predict **v10**, with `deepbook_predict_orders` at v5,
-`deepbook_predict_math` and `account` at v2 and Sessions at **v9**. Both networks' current Predict
-versions have the admin-managed cadence table (below). The Published.toml records are in deepbookv3
-through PR #1440. `packages.predict` and `sessionsPackageId` are the current Move-call targets;
-`packages.predictV1` and `sessionsPackageIdV1` retain the original IDs for existing struct types,
-events and dynamic-field keys. Custom upgraded configs must supply both IDs. The v1 fallback is only
-for custom deployments that have never been upgraded. A type first introduced in a later version
-uses that version's defining ID, and version numbers do not line up across networks, so check the
-defining ID on each one. For example, `MintRange` was introduced in v2 on both networks, and
+Mainnet runs Predict **v6**, with `deepbook_predict_orders` at v3, `deepbook_predict_math` and
+`account` at v2 and Sessions at **v5**. Testnet runs Predict **v11**, with `deepbook_predict_orders`
+at v6, `deepbook_predict_math` and `account` at v2 and Sessions at **v10**. Both networks' current
+Predict versions compile Version 6 (Predict 6, orders 3) and have the admin-managed cadence table
+(below). The Published.toml records are in deepbookv3 through PR #1477. `packages.predict` and
+`sessionsPackageId` are the current Move-call targets; `packages.predictV1` and
+`sessionsPackageIdV1` retain the original IDs for existing struct types, events and dynamic-field
+keys. Custom upgraded configs must supply both IDs. The v1 fallback is only for custom deployments
+that have never been upgraded. A type first introduced in a later version uses that version's
+defining ID, and version numbers do not line up across networks, so check the defining ID on each
+one. For example, `MintRange` was introduced in v2 on both networks, and
 `vault_events::UsdcAddedToPlp` is defined by Mainnet v3 (`0x08fa3ef1…`) and Testnet v3
 (`0xb5155d4c…`), neither of them the current call target. The types and events delayed execution
 added are defined by Mainnet v4 and Testnet v5, which the configs record as
-`packages.predictDelayedExecution`.
+`packages.predictDelayedExecution`. The per-underlying fee schedule event `UnderlyingFeesUpdated` is
+defined by Mainnet v6 and Testnet v11, recorded as `packages.predictUnderlyingFees`.
 
 **Adding USDC to the pool without minting PLP:** `plpMoveCalls.addUsdcToPlp` wraps
 `add_usdc_to_plp`, which pays a `Coin<USDC>` into the pool's idle cash and mints nothing in return.

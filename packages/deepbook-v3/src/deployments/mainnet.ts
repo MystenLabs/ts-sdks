@@ -52,7 +52,7 @@ export const MAINNET_ACCOUNT: AccountIds = Object.freeze({
  * the package root for one id.
  */
 export const MAINNET_SESSIONS: SessionsIds = Object.freeze({
-	sessionsPackageId: '0x6069298c3d0d2e435e6621a19669f66b242baeaaaed27365943d53dc6c1d9b42',
+	sessionsPackageId: '0x10730ed787e45d64328f2e6db74571315dc4dd5769347ef96965b6badebf298d',
 	sessionsPackageIdV1: '0x9a068beffa019ae756f4a6d2611e9899d3c6dd888812dd9eca87535d2ac55e2a',
 	sessionsConfig: '0xb2fba483748aac7508676020d4e691d68239b66f8bf7c5e7634dd1a76a329317',
 	accountPackageId: '0x4e1dd01465713c9d832313fed5f45c222a4d5c62a533d6da96764c8b2a245d58',
@@ -85,12 +85,12 @@ export const MAINNET_UNITS: DeploymentUnits = Object.freeze({
 export const MAINNET_PREDICT: PredictIds = Object.freeze({
 	network: 'mainnet',
 	packages: Object.freeze({
-		predict: '0xb0aaafe0d7ddd754243202fb6337e503be98d8f363f6343a46c59540180be463',
+		predict: '0x28d67af320c2d0a31463518780be98e65e734e280492054286ef9075aef6aebb',
 		predictV1: '0x89aea622e7bb3bdd598bde87dde40ee31c9eed4971b9546e23ec83de3c48bbba',
 		account: '0x4e1dd01465713c9d832313fed5f45c222a4d5c62a533d6da96764c8b2a245d58',
 		accountLatest: '0x3dbf966f4d02a3ae4b996f5d2e81603164b598f9ff5db2bd8a2bf03ffebb4316',
 		propbook: '0xa6c8f32015b5b41d34ee09995a2e9d7a21cdecf0e1910a50b264fd252cd33831',
-		predictOrders: '0x48e78879ee871c7c94807ee895e83a87c16bb37c8a558ac23584a315a2312dce',
+		predictOrders: '0x5fffcc1e52ebd237e304250783b3ce03a20ffa909002fcc147ad50ec054bcd15',
 		predictOrdersV1: '0x7cd41de311f8f3efb2c239b38773a4010fce3bef0120cd55f479843077c98903',
 		predictMath: '0x2919b07ab2b995075cf2d0f9a72aeeb2d45636d3ba2a87dda35ac6b26f124c8e',
 	}),

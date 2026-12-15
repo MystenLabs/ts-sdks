@@ -27,10 +27,13 @@ export const MAINNET_CONFIG: PredictConfig = Object.freeze({
 	packages: Object.freeze({
 		...MAINNET_PREDICT.packages,
 		predictDelayedExecution: '0x98235c5842831c9b5f51dc637cf34c91db2aca5510802eb6ebfec63f5b71a7bb',
-		// The version constants the call targets compile: Predict v5 compiles 5 and orders v2 compiles
-		// 2. Move them with the call targets.
-		predictCurrentVersion: 5n,
-		predictOrdersCurrentVersion: 2n,
+		// The Predict version that introduced per-underlying fee schedules (Mainnet v6), which
+		// defines `UnderlyingFeesUpdated`.
+		predictUnderlyingFees: '0x28d67af320c2d0a31463518780be98e65e734e280492054286ef9075aef6aebb',
+		// The version constants the call targets compile: Predict v6 compiles 6 and orders v3 compiles
+		// 3. Move them with the call targets.
+		predictCurrentVersion: 6n,
+		predictOrdersCurrentVersion: 3n,
 	}),
 	objects: Object.freeze({
 		...MAINNET_PREDICT.objects,

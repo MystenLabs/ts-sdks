@@ -305,11 +305,14 @@ describe('execution mode and the watermark', () => {
 		expect(executionModeFor(7n, true)).toBe('retired');
 		// A config pins the version its call target compiles: one still on Predict v4 compiles 4.
 		expect(executionModeFor(5n, true, true, 4n)).toBe('retired');
-		// Mainnet's Predict v5 compiles 5.
+		// Mainnet's Predict v6 compiles 6, so it keeps trading through the bump to 6.
 		expect(executionModeFor(5n, true, true, MAINNET_CONFIG.packages.predictCurrentVersion)).toBe(
 			'delayed',
 		);
 		expect(executionModeFor(6n, true, true, MAINNET_CONFIG.packages.predictCurrentVersion)).toBe(
+			'delayed',
+		);
+		expect(executionModeFor(7n, true, true, MAINNET_CONFIG.packages.predictCurrentVersion)).toBe(
 			'retired',
 		);
 		// Testnet's Predict v11 compiles 6, so it keeps trading through the bump to 6.

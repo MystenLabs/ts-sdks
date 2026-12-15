@@ -54,11 +54,11 @@ test('Testnet records delayed execution', () => {
 });
 
 test('Mainnet records delayed execution', () => {
-	// Mainnet's Version 5 upgrades: Predict v5 and `deepbook_predict_orders` v2 are the call
-	// targets. Predict v4, which introduced delayed execution, stays the origin of its types and
+	// Mainnet's Version 6 upgrades (DBU-1356): Predict v6 and `deepbook_predict_orders` v3 are the
+	// call targets. Predict v4, which introduced delayed execution, stays the origin of its types and
 	// events, and `predictV1` / `predictOrdersV1` keep the original IDs for the v1 types.
 	expect(MAINNET_CONFIG.packages.predict).toBe(
-		'0xb0aaafe0d7ddd754243202fb6337e503be98d8f363f6343a46c59540180be463',
+		'0x28d67af320c2d0a31463518780be98e65e734e280492054286ef9075aef6aebb',
 	);
 	expect(MAINNET_CONFIG.packages.predictV1).toBe(
 		'0x89aea622e7bb3bdd598bde87dde40ee31c9eed4971b9546e23ec83de3c48bbba',
@@ -67,7 +67,7 @@ test('Mainnet records delayed execution', () => {
 		'0x98235c5842831c9b5f51dc637cf34c91db2aca5510802eb6ebfec63f5b71a7bb',
 	);
 	expect(MAINNET_CONFIG.packages.predictOrders).toBe(
-		'0x48e78879ee871c7c94807ee895e83a87c16bb37c8a558ac23584a315a2312dce',
+		'0x5fffcc1e52ebd237e304250783b3ce03a20ffa909002fcc147ad50ec054bcd15',
 	);
 	expect(MAINNET_CONFIG.packages.predictOrdersV1).toBe(
 		'0x7cd41de311f8f3efb2c239b38773a4010fce3bef0120cd55f479843077c98903',
@@ -78,11 +78,11 @@ test('Mainnet records delayed execution', () => {
 	expect(MAINNET_CONFIG.packages.accountLatest).toBe(
 		'0x3dbf966f4d02a3ae4b996f5d2e81603164b598f9ff5db2bd8a2bf03ffebb4316',
 	);
-	expect(MAINNET_CONFIG.packages.predictCurrentVersion).toBe(5n);
-	expect(MAINNET_CONFIG.packages.predictOrdersCurrentVersion).toBe(2n);
-	// Mainnet has no Version 6 package yet, so nothing defines its fee-schedule event.
-	expect(MAINNET_CONFIG.packages.predictUnderlyingFees).toBeUndefined();
-	// Testnet's Predict v11 and orders v6 compile Version 6's constants.
+	// Mainnet's Predict v6 and orders v3 compile Version 6's constants, as Testnet's v11 and v6 do.
+	expect(MAINNET_CONFIG.packages.predictCurrentVersion).toBe(6n);
+	expect(MAINNET_CONFIG.packages.predictOrdersCurrentVersion).toBe(3n);
+	// v6 introduced the per-underlying fee schedule types, so it is also their origin.
+	expect(MAINNET_CONFIG.packages.predictUnderlyingFees).toBe(MAINNET_CONFIG.packages.predict);
 	expect(TESTNET_CONFIG.packages.predictCurrentVersion).toBe(6n);
 	expect(TESTNET_CONFIG.packages.predictOrdersCurrentVersion).toBe(3n);
 	expect(MAINNET_CONFIG.objects.orderDesk).toBe(
@@ -101,12 +101,13 @@ test('Mainnet records delayed execution', () => {
 	expect(MAINNET_CONFIG.objects.orderDesk).not.toBe(TESTNET_CONFIG.objects.orderDesk);
 });
 
-test('Mainnet sessions target v4, with the spot pool allowlist and builder approvals', () => {
-	// The Mainnet Sessions v4 upgrade. `sessionsPackageIdV1` keeps the original ID, which the
-	// `SessionsApp` dynamic-field key and the v1 session events are typed by.
+test('Mainnet sessions target v5, with the spot pool allowlist and builder approvals', () => {
+	// The Mainnet Sessions v5 upgrade, relinked to Predict v6 and predict_orders v3. Sessions v4
+	// brought the spot pool allowlist and builder approvals. `sessionsPackageIdV1` keeps the
+	// original ID, which the `SessionsApp` dynamic-field key and the v1 session events are typed by.
 	const sessions = getSessionsConfig('mainnet');
 	expect(sessions.sessionsPackageId).toBe(
-		'0x6069298c3d0d2e435e6621a19669f66b242baeaaaed27365943d53dc6c1d9b42',
+		'0x10730ed787e45d64328f2e6db74571315dc4dd5769347ef96965b6badebf298d',
 	);
 	expect(sessions.sessionsPackageIdV1).toBe(
 		'0x9a068beffa019ae756f4a6d2611e9899d3c6dd888812dd9eca87535d2ac55e2a',
