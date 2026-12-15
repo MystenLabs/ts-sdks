@@ -24,7 +24,7 @@ export interface PredictPackages {
 	 */
 	predictDelayedExecution?: string;
 	/**
-	 * The Predict version that introduced per-underlying fee schedules (Version 6, Testnet v11):
+	 * The Predict version that introduced per-underlying fee schedules (Mainnet v6, Testnet v11):
 	 * the defining ID of `UnderlyingFeesUpdated`, which `decode.underlyingFeesUpdates` matches.
 	 * Pinned once per network, like `predictDelayedExecution`. Omit until the network runs it.
 	 */
