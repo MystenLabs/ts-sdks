@@ -84,6 +84,11 @@
 			"import": "./dist/keypairs/secp256r1/index.mjs",
 			"default": "./dist/keypairs/secp256r1/index.mjs"
 		},
+		"./keypairs/secp384r1": {
+			"types": "./dist/keypairs/secp384r1/index.d.mts",
+			"import": "./dist/keypairs/secp384r1/index.mjs",
+			"default": "./dist/keypairs/secp384r1/index.mjs"
+		},
 		"./keypairs/passkey": {
 			"types": "./dist/keypairs/passkey/index.d.mts",
 			"import": "./dist/keypairs/passkey/index.mjs",

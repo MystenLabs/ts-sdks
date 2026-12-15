@@ -10,6 +10,7 @@ import { MLDSA65PublicKey } from '../keypairs/mldsa65/publickey.js';
 import { PasskeyPublicKey } from '../keypairs/passkey/publickey.js';
 import { Secp256k1PublicKey } from '../keypairs/secp256k1/publickey.js';
 import { Secp256r1PublicKey } from '../keypairs/secp256r1/publickey.js';
+import { Secp384r1PublicKey } from '../keypairs/secp384r1/publickey.js';
 import { MultiSigPublicKey } from '../multisig/publickey.js';
 import { ZkLoginPublicIdentifier } from '../zklogin/publickey.js';
 import type { ClientWithCoreApi } from '../client/core.js';
@@ -289,6 +290,9 @@ export function publicKeyFromRawBytes(
 			break;
 		case 'MLDSA65':
 			publicKey = new MLDSA65PublicKey(bytes);
+			break;
+		case 'Secp384r1':
+			publicKey = new Secp384r1PublicKey(bytes);
 			break;
 		default:
 			throw new Error(`Unsupported signature scheme ${signatureScheme}`);
