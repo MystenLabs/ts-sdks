@@ -77,9 +77,11 @@ export async function coreClientResolveTransactionPlugin(
 		const source = input.FundsWithdrawal.withdrawFrom;
 		const withdrawalOwner = source.SenderAllowance
 			? source.SenderAllowance.funder
-			: source.Sender
-				? transactionData.sender
-				: gasPayer;
+			: source.FrozenAddress
+				? source.FrozenAddress.seizedFrom
+				: source.Sender
+					? transactionData.sender
+					: gasPayer;
 		if (
 			withdrawalOwner &&
 			normalizeSuiAddress(withdrawalOwner) === normalizedGasPayer &&

@@ -2,7 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { Input_Mutability } from '../../../src/grpc/proto/sui/rpc/v2/input.js';
+import {
+	FundsWithdrawal_Source,
+	Input_InputKind,
+	Input_Mutability,
+} from '../../../src/grpc/proto/sui/rpc/v2/input.js';
 import {
 	EndOfEpochTransactionKind_Kind as EndOfEpochKind,
 	Transaction as GrpcTransaction,
@@ -161,6 +165,32 @@ describe('ledger transaction data across transports', () => {
 		const [fromGrpc, fromGraphQL] = await readBoth(withCall, json);
 		expect(fromGraphQL).toEqual(fromGrpc);
 		expect(fromGrpc.kind.$kind).toBe('ProgrammableTransaction');
+	});
+
+	it('reads a FrozenAddress funds withdrawal on both transports', async () => {
+		const seizeAuth = `0x${'22'.repeat(32)}`;
+		const grpcTx = GrpcTransaction.clone(programmable);
+		const data = grpcTx.kind!.data;
+		if (data.oneofKind !== 'programmableTransaction') throw new Error('expected programmable');
+		data.programmableTransaction.inputs = [
+			{
+				kind: Input_InputKind.FUNDS_WITHDRAWAL,
+				fundsWithdrawal: {
+					amount: 1n,
+					coinType: '0x2::sui::SUI',
+					source: FundsWithdrawal_Source.FROZEN_ADDRESS,
+					seizedFrom: address,
+					seizeAuth,
+				},
+			},
+		];
+
+		const [fromGrpc, fromGraphQL] = await readBoth(grpcTx);
+		expect(fromGraphQL).toEqual(fromGrpc);
+		expect(fromGrpc.inputs[0].FundsWithdrawal?.withdrawFrom).toEqual({
+			$kind: 'FrozenAddress',
+			FrozenAddress: { seizedFrom: address, seizeAuth },
+		});
 	});
 
 	it('returns Unknown for a newer funds withdrawal source over GraphQL', async () => {

@@ -333,6 +333,7 @@ export type SuiEndOfEpochTransactionKind =
 	| 'DisplayRegistryCreate'
 	| 'AddressAliasStateCreate'
 	| 'WriteAccumulatorStorageCost'
+	| 'FreezeListCreate'
 	| {
 			ChangeEpoch: SuiChangeEpoch;
 	  }
@@ -436,7 +437,10 @@ export type SuiTransaction =
 
 /** @deprecated Part of the deprecated `sui:signAndExecuteTransactionBlock` feature. */
 export type SuiWithdrawFrom =
-	'sender' | 'sponsor' | { senderAllowance: { funder: string; allowance: string } };
+	| 'sender'
+	| 'sponsor'
+	| { senderAllowance: { funder: string; allowance: string } }
+	| { frozenAddress: { seizedFrom: string; seizeAuth: string } };
 
 /** @deprecated Part of the deprecated `sui:signAndExecuteTransactionBlock` feature. */
 export type SuiWithdrawalTypeArg = {

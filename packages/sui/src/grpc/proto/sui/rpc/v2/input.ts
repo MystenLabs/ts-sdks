@@ -174,6 +174,20 @@ export interface FundsWithdrawal {
 	 * @generated from protobuf field: optional string allowance = 5;
 	 */
 	allowance?: string;
+	/**
+	 * The frozen address whose balance is seized if `source` is
+	 * `FROZEN_ADDRESS`.
+	 *
+	 * @generated from protobuf field: optional string seized_from = 6;
+	 */
+	seizedFrom?: string;
+	/**
+	 * `ObjectId` of the seize authorization object authorizing the withdrawal
+	 * if `source` is `FROZEN_ADDRESS`.
+	 *
+	 * @generated from protobuf field: optional string seize_auth = 7;
+	 */
+	seizeAuth?: string;
 }
 /**
  * @generated from protobuf enum sui.rpc.v2.FundsWithdrawal.Source
@@ -198,6 +212,13 @@ export enum FundsWithdrawal_Source {
 	 * @generated from protobuf enum value: SENDER_ALLOWANCE = 3;
 	 */
 	SENDER_ALLOWANCE = 3,
+	/**
+	 * Seize funds from the balance of `seized_from`, a frozen address, under
+	 * the `seize_auth` object owned by the sender of the transaction.
+	 *
+	 * @generated from protobuf enum value: FROZEN_ADDRESS = 4;
+	 */
+	FROZEN_ADDRESS = 4,
 }
 // @generated message type with reflection information, may provide speed optimized methods
 class Input$Type extends MessageType<Input> {
@@ -260,6 +281,8 @@ class FundsWithdrawal$Type extends MessageType<FundsWithdrawal> {
 			},
 			{ no: 4, name: 'funder', kind: 'scalar', opt: true, T: 9 /*ScalarType.STRING*/ },
 			{ no: 5, name: 'allowance', kind: 'scalar', opt: true, T: 9 /*ScalarType.STRING*/ },
+			{ no: 6, name: 'seized_from', kind: 'scalar', opt: true, T: 9 /*ScalarType.STRING*/ },
+			{ no: 7, name: 'seize_auth', kind: 'scalar', opt: true, T: 9 /*ScalarType.STRING*/ },
 		]);
 	}
 }

@@ -1168,6 +1168,12 @@ export enum EndOfEpochTransactionKind_Kind {
 	 * @generated from protobuf enum value: FORWARDING_ADDRESS_REGISTRY_CREATE = 14;
 	 */
 	FORWARDING_ADDRESS_REGISTRY_CREATE = 14,
+	/**
+	 * Create and initialize the coin regulation Freeze List object.
+	 *
+	 * @generated from protobuf enum value: FREEZE_LIST_CREATE = 15;
+	 */
+	FREEZE_LIST_CREATE = 15,
 }
 /**
  * Expire old JWKs.

@@ -204,6 +204,10 @@ export const WithdrawFrom = bcs.enum('WithdrawFrom', {
 		funder: Address,
 		allowance: Address,
 	}),
+	FrozenAddress: bcs.struct('FrozenAddress', {
+		seizedFrom: Address,
+		seizeAuth: Address,
+	}),
 });
 
 // Rust: crates/sui-types/src/transaction.rs

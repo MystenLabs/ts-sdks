@@ -499,6 +499,8 @@ function mapWithdrawFrom(
 			return 'sponsor';
 		case 'SenderAllowance':
 			return { senderAllowance: withdrawFrom.SenderAllowance };
+		case 'FrozenAddress':
+			return { frozenAddress: withdrawFrom.FrozenAddress };
 		default:
 			throw new Error(`Unsupported fundsWithdrawal source ${JSON.stringify(withdrawFrom)}`);
 	}

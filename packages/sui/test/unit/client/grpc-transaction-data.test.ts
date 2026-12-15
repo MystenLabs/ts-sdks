@@ -8,7 +8,10 @@ import {
 	parseTransactionBcs,
 } from '../../../src/client/transaction-data.js';
 import { grpcTransactionToTransactionData } from '../../../src/client/transaction-resolver.js';
-import { Input_InputKind } from '../../../src/grpc/proto/sui/rpc/v2/input.js';
+import {
+	FundsWithdrawal_Source,
+	Input_InputKind,
+} from '../../../src/grpc/proto/sui/rpc/v2/input.js';
 import { Owner_OwnerKind as OwnerKind } from '../../../src/grpc/proto/sui/rpc/v2/owner.js';
 import {
 	Transaction as GrpcTransaction,
@@ -31,6 +34,55 @@ describe('ledger transaction data from gRPC', () => {
 		const mapped = grpcTransactionToLedgerTransactionData(grpcTransaction(grpc));
 		expect(mapped.kind.$kind).toBe(name);
 		expect(mapped).toEqual(parseTransactionBcs(bcsTransaction(kind)));
+	});
+
+	it('maps a FrozenAddress funds withdrawal like the BCS decoder', () => {
+		const seizeAuth = `0x${'22'.repeat(32)}`;
+		const mapped = grpcTransactionToLedgerTransactionData(
+			grpcTransaction({
+				kind: Kind.PROGRAMMABLE_TRANSACTION,
+				data: {
+					oneofKind: 'programmableTransaction',
+					programmableTransaction: {
+						inputs: [
+							{
+								kind: Input_InputKind.FUNDS_WITHDRAWAL,
+								fundsWithdrawal: {
+									amount: 5n,
+									coinType: normalizeStructTag('0x2::sui::SUI'),
+									source: FundsWithdrawal_Source.FROZEN_ADDRESS,
+									seizedFrom: address,
+									seizeAuth,
+								},
+							},
+						],
+						commands: programmable.grpc.commands,
+					},
+				},
+			}),
+		);
+		expect(mapped.inputs[0].FundsWithdrawal?.withdrawFrom).toEqual({
+			$kind: 'FrozenAddress',
+			FrozenAddress: { seizedFrom: address, seizeAuth },
+		});
+		expect(mapped).toEqual(
+			parseTransactionBcs(
+				bcsTransaction({
+					ProgrammableTransaction: {
+						inputs: [
+							{
+								FundsWithdrawal: {
+									reservation: { MaxAmountU64: '5' },
+									typeArg: { Balance: '0x2::sui::SUI' },
+									withdrawFrom: { FrozenAddress: { seizedFrom: address, seizeAuth } },
+								},
+							},
+						],
+						commands: programmable.bcs.commands,
+					},
+				}),
+			),
+		);
 	});
 
 	it('maps genesis objects', () => {
@@ -104,6 +156,18 @@ describe('ledger transaction data from gRPC', () => {
 		[
 			'a funds withdrawal without a source',
 			{ kind: Input_InputKind.FUNDS_WITHDRAWAL, fundsWithdrawal: { amount: 1n } },
+			programmable.grpc.commands,
+		],
+		[
+			'a frozen address withdrawal without a seize authorization',
+			{
+				kind: Input_InputKind.FUNDS_WITHDRAWAL,
+				fundsWithdrawal: {
+					amount: 1n,
+					source: FundsWithdrawal_Source.FROZEN_ADDRESS,
+					seizedFrom: address,
+				},
+			},
 			programmable.grpc.commands,
 		],
 	])('returns Unknown for a programmable transaction with %s', (_, input, commands) => {
