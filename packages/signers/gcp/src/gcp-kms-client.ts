@@ -8,7 +8,7 @@ import { Secp256k1PublicKey } from '@mysten/sui/keypairs/secp256k1';
 import { Secp256r1PublicKey } from '@mysten/sui/keypairs/secp256r1';
 import { fromBase64 } from '@mysten/sui/utils';
 
-import { getConcatenatedSignature, publicKeyFromDER } from './utils.js';
+import { getConcatenatedSignature, mlDsa65PublicKeyFromDER, publicKeyFromDER } from './utils.js';
 
 type GcpKmsClient = Pick<
 	KeyManagementServiceClient,
@@ -144,45 +144,31 @@ export class GcpKmsSigner extends Signer {
 	}
 }
 
-// gRPC status code Cloud KMS returns when a request is missing a required field.
-const INVALID_ARGUMENT = 3;
-
 /**
  * Retrieves the public key associated with the given version name.
  */
 async function getPublicKey(client: GcpKmsClient, versionName: string): Promise<PublicKey> {
-	let response;
-	try {
-		[response] = await client.getPublicKey({ name: versionName });
-	} catch (error) {
-		// Cloud KMS rejects a request for a post-quantum key version unless it names a key
-		// format, and reading the key's algorithm first needs a permission signers rarely have.
-		if ((error as { code?: unknown }).code !== INVALID_ARGUMENT) throw error;
-		[response] = await client.getPublicKey({ name: versionName, publicKeyFormat: 'NIST_PQC' });
-	}
+	const [response] = await client.getPublicKey({ name: versionName });
 
 	switch (response.algorithm) {
 		case 'EC_SIGN_SECP256K1_SHA256':
-			return new Secp256k1PublicKey(compressedKeyFromPem(response.pem));
+			return new Secp256k1PublicKey(publicKeyFromDER(derFromPem(response.pem)));
 		case 'EC_SIGN_P256_SHA256':
-			return new Secp256r1PublicKey(compressedKeyFromPem(response.pem));
-		case 'PQ_SIGN_ML_DSA_65': {
-			const data = response.publicKey?.data;
-			if (!data?.length) throw new Error('No public key returned from GCP KMS');
-			return new MLDSA65PublicKey(Uint8Array.from(data as Uint8Array));
-		}
+			return new Secp256r1PublicKey(publicKeyFromDER(derFromPem(response.pem)));
+		case 'PQ_SIGN_ML_DSA_65':
+			return new MLDSA65PublicKey(mlDsa65PublicKeyFromDER(derFromPem(response.pem)));
 		default:
 			throw new Error(`Unsupported algorithm: ${response.algorithm}`);
 	}
 }
 
-function compressedKeyFromPem(pem: string | null | undefined) {
+function derFromPem(pem: string | null | undefined) {
 	if (!pem) throw new Error('No PEM key returned from GCP KMS');
 
-	const base64 = pem
-		.replace('-----BEGIN PUBLIC KEY-----', '')
-		.replace('-----END PUBLIC KEY-----', '')
-		.replace(/\s/g, '');
-
-	return publicKeyFromDER(fromBase64(base64));
+	return fromBase64(
+		pem
+			.replace('-----BEGIN PUBLIC KEY-----', '')
+			.replace('-----END PUBLIC KEY-----', '')
+			.replace(/\s/g, ''),
+	);
 }

@@ -8,7 +8,7 @@ import { Secp256k1PublicKey } from '@mysten/sui/keypairs/secp256k1';
 import { Secp256r1PublicKey } from '@mysten/sui/keypairs/secp256r1';
 import { MultiSigPublicKey, MultiSigSigner } from '@mysten/sui/multisig';
 import { Transaction } from '@mysten/sui/transactions';
-import { normalizeSuiAddress } from '@mysten/sui/utils';
+import { fromBase64, normalizeSuiAddress } from '@mysten/sui/utils';
 import { verifyPersonalMessageSignature, verifyTransactionSignature } from '@mysten/sui/verify';
 import { blake2b } from '@noble/hashes/blake2.js';
 import { p256 } from '@noble/curves/nist.js';
@@ -16,8 +16,10 @@ import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { GcpKmsSigner } from '../src/gcp-kms-client.js';
-import { createFakeKms, grpcError, INVALID_ARGUMENT } from './fake-kms.js';
+import { mlDsa65PublicKeyFromDER } from '../src/utils.js';
+import { createFakeKms } from './fake-kms.js';
 import type { FakeAlgorithm } from './fake-kms.js';
+import cloudKmsMlDsa65 from './fixtures/cloud-kms-mldsa65-public-key.json' with { type: 'json' };
 
 const versionName = 'projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1';
 const message = new TextEncoder().encode('Hello, GCP KMS Signer!');
@@ -51,14 +53,11 @@ afterEach(() => {
 });
 
 describe('GcpKmsSigner with an ML-DSA-65 key', () => {
-	it('loads the public key in NIST_PQC format after the default request is rejected', async () => {
+	it('loads the public key from the PEM with a single request', async () => {
 		const kms = useFakeKms('PQ_SIGN_ML_DSA_65');
 		const signer = await GcpKmsSigner.fromVersionName(versionName);
 
-		expect(kms.getPublicKey.mock.calls).toEqual([
-			[{ name: versionName }],
-			[{ name: versionName, publicKeyFormat: 'NIST_PQC' }],
-		]);
+		expect(kms.getPublicKey.mock.calls).toEqual([[{ name: versionName }]]);
 		expect(signer.getKeyScheme()).toBe('MLDSA65');
 		const publicKey = signer.getPublicKey();
 		expect(publicKey).toBeInstanceOf(MLDSA65PublicKey);
@@ -79,10 +78,7 @@ describe('GcpKmsSigner with an ML-DSA-65 key', () => {
 		});
 
 		expect(signer.getKeyScheme()).toBe('MLDSA65');
-		expect(kms.getPublicKey.mock.calls.map(([request]) => request.name)).toEqual([
-			versionName,
-			versionName,
-		]);
+		expect(kms.getPublicKey.mock.calls).toEqual([[{ name: versionName }]]);
 	});
 
 	it('sends the intent message digest as data and returns the raw signature', async () => {
@@ -217,16 +213,15 @@ describe('GcpKmsSigner with an ML-DSA-65 key', () => {
 		);
 	});
 
-	it('rejects a NIST_PQC response without key material', async () => {
+	it('reads the same key from a Cloud KMS PEM as Cloud KMS returns in NIST_PQC format', async () => {
 		const kms = useFakeKms('PQ_SIGN_ML_DSA_65');
-		kms.getPublicKey.mockRejectedValueOnce(grpcError(INVALID_ARGUMENT, 'format required'));
 		kms.getPublicKey.mockResolvedValueOnce([
-			{ algorithm: 'PQ_SIGN_ML_DSA_65', pem: '', publicKey: { data: Buffer.alloc(0) } },
+			{ algorithm: cloudKmsMlDsa65.algorithm, pem: cloudKmsMlDsa65.pem },
 		]);
 
-		await expect(GcpKmsSigner.fromVersionName(versionName)).rejects.toThrow(
-			'No public key returned from GCP KMS',
-		);
+		const signer = await GcpKmsSigner.fromVersionName(versionName);
+
+		expect(signer.getPublicKey().toRawBytes()).toEqual(fromBase64(cloudKmsMlDsa65.nistPqc));
 	});
 });
 
@@ -239,34 +234,39 @@ describe('GcpKmsSigner public key errors', () => {
 		'EC_SIGN_SECP384R1_SHA384',
 	])('rejects %s keys', async (algorithm) => {
 		const kms = useFakeKms('PQ_SIGN_ML_DSA_65');
-		kms.getPublicKey.mockRejectedValueOnce(grpcError(INVALID_ARGUMENT, 'format required'));
-		kms.getPublicKey.mockResolvedValueOnce([
-			{ algorithm, pem: '', publicKey: { data: Buffer.alloc(32) } },
-		]);
+		kms.getPublicKey.mockResolvedValueOnce([{ algorithm, pem: cloudKmsMlDsa65.pem }]);
 
 		await expect(GcpKmsSigner.fromVersionName(versionName)).rejects.toThrow(
 			`Unsupported algorithm: ${algorithm}`,
 		);
 	});
 
-	it('does not retry errors other than INVALID_ARGUMENT', async () => {
+	it('rejects a response without a PEM', async () => {
 		const kms = useFakeKms('PQ_SIGN_ML_DSA_65');
-		const error = grpcError(7, 'PERMISSION_DENIED: cloudkms.cryptoKeyVersions.viewPublicKey');
-		kms.getPublicKey.mockRejectedValueOnce(error);
+		kms.getPublicKey.mockResolvedValueOnce([{ algorithm: 'PQ_SIGN_ML_DSA_65', pem: '' }]);
 
-		await expect(GcpKmsSigner.fromVersionName(versionName)).rejects.toBe(error);
-		expect(kms.getPublicKey).toHaveBeenCalledTimes(1);
+		await expect(GcpKmsSigner.fromVersionName(versionName)).rejects.toThrow(
+			'No PEM key returned from GCP KMS',
+		);
 	});
 
-	it('surfaces the retry error when the NIST_PQC request also fails', async () => {
+	it('rejects an ML-DSA-65 algorithm whose PEM holds another kind of key', async () => {
 		const kms = useFakeKms('PQ_SIGN_ML_DSA_65');
-		const notFound = grpcError(5, 'NOT_FOUND: CryptoKeyVersion');
-		kms.getPublicKey
-			.mockRejectedValueOnce(grpcError(INVALID_ARGUMENT, 'format required'))
-			.mockRejectedValueOnce(notFound);
+		const [ecKey] = await createFakeKms('EC_SIGN_P256_SHA256').getPublicKey({ name: versionName });
+		kms.getPublicKey.mockResolvedValueOnce([{ algorithm: 'PQ_SIGN_ML_DSA_65', pem: ecKey.pem }]);
 
-		await expect(GcpKmsSigner.fromVersionName(versionName)).rejects.toBe(notFound);
-		expect(kms.getPublicKey).toHaveBeenCalledTimes(2);
+		await expect(GcpKmsSigner.fromVersionName(versionName)).rejects.toThrow(
+			'Public key is not an ML-DSA-65 key',
+		);
+	});
+
+	it('rejects an ML-DSA-65 SubjectPublicKeyInfo with a malformed key', () => {
+		const der = Uint8Array.from(
+			Buffer.from(cloudKmsMlDsa65.pem.replace(/-----[^-]+-----|\s/g, ''), 'base64'),
+		);
+		der[21] = 1; // a non-zero count of unused bits in the BIT STRING
+
+		expect(() => mlDsa65PublicKeyFromDER(der)).toThrow('Unexpected ASN.1 structure');
 	});
 });
 

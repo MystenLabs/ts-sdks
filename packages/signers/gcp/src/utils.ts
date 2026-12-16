@@ -3,7 +3,7 @@
 
 import { p256 as secp256r1 } from '@noble/curves/nist.js';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
-import { ASN1Construction, ASN1TagClass, DERElement } from 'asn1-ts';
+import { ASN1Construction, ASN1TagClass, ASN1UniversalType, DERElement } from 'asn1-ts';
 
 /** The total number of bits in the DER bit string for the uncompressed public key. */
 export const DER_BIT_STRING_LENGTH = 520;
@@ -54,6 +54,31 @@ export function publicKeyFromDER(derBytes: Uint8Array) {
 	}
 
 	return compressPublicKeyClamped(publicKeyElement.bitString);
+}
+
+/** The object identifier of ML-DSA-65 (FIPS 204), used in its SubjectPublicKeyInfo. */
+const ML_DSA_65_OID = '2.16.840.1.101.3.4.3.18';
+
+/**
+ * Extracts the raw FIPS 204 public key from an ML-DSA-65 SubjectPublicKeyInfo
+ * ([RFC 9881](https://datatracker.ietf.org/doc/html/rfc9881)).
+ */
+export function mlDsa65PublicKeyFromDER(derBytes: Uint8Array) {
+	const derElement = new DERElement();
+	derElement.fromBytes(derBytes);
+
+	const [algorithm, publicKey] = derElement.components;
+	if (algorithm?.components[0]?.objectIdentifier.toString() !== ML_DSA_65_OID) {
+		throw new Error('Public key is not an ML-DSA-65 key');
+	}
+
+	// The first byte of a BIT STRING's content counts the unused bits of its last byte.
+	const bitString = publicKey?.value;
+	if (publicKey?.tagNumber !== ASN1UniversalType.bitString || bitString?.[0] !== 0) {
+		throw new Error('Unexpected ASN.1 structure');
+	}
+
+	return bitString.slice(1);
 }
 
 export function getConcatenatedSignature(signature: Uint8Array, keyScheme: string) {
