@@ -43,6 +43,20 @@ export const MAINNET_CONFIG: PredictConfig = Object.freeze({
 	quoteCoinType: MAINNET_PREDICT.quoteCoinType,
 	coinTypes: MAINNET_PREDICT.coinTypes,
 	units: MAINNET_PREDICT.units,
-	underlyings: MAINNET_PREDICT.underlyings,
+	underlyings: Object.freeze({
+		...MAINNET_PREDICT.underlyings,
+		// ETH was registered after the initial deployment, so it is in no deployment record, as on
+		// Testnet. Propbook underlying 2 reads Pyth Lazer feed 2 and Block Scholes base asset ETH.
+		// PENDING: the feed and store ids exist only once Mainnet creates them (the permissionless
+		// Pyth feed create, then the registration multisig's Block Scholes stores). Fill them in
+		// from those transactions before this merges. The config test refuses these markers.
+		ETH: Object.freeze({
+			symbol: 'ETH',
+			propbookUnderlyingId: 2,
+			pythFeed: 'PENDING-mainnet-eth-pyth-feed',
+			blockScholesValueStore: 'PENDING-mainnet-eth-block-scholes-value-store',
+			blockScholesSviStore: 'PENDING-mainnet-eth-block-scholes-svi-store',
+		}),
+	}),
 	oracle: MAINNET_PREDICT.oracle,
 });
