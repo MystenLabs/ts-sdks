@@ -1,6 +1,7 @@
 // Copyright (c) Mysten Labs, Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+import { fromBase64 } from '@mysten/sui/utils';
 import { p256 as secp256r1 } from '@noble/curves/nist.js';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { ASN1Construction, ASN1TagClass, ASN1UniversalType, DERElement } from 'asn1-ts';
@@ -54,6 +55,18 @@ export function publicKeyFromDER(derBytes: Uint8Array) {
 	}
 
 	return compressPublicKeyClamped(publicKeyElement.bitString);
+}
+
+/** Decodes the DER bytes of a PEM public key, as Cloud KMS returns in `pem`. */
+export function derFromPem(pem: string | null | undefined) {
+	if (!pem) throw new Error('No PEM key returned from GCP KMS');
+
+	return fromBase64(
+		pem
+			.replace('-----BEGIN PUBLIC KEY-----', '')
+			.replace('-----END PUBLIC KEY-----', '')
+			.replace(/\s/g, ''),
+	);
 }
 
 /** The object identifier of ML-DSA-65 (FIPS 204), used in its SubjectPublicKeyInfo. */

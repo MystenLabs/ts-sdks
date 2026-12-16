@@ -1,5 +1,6 @@
 // Copyright (c) Mysten Labs, Inc.
 // SPDX-License-Identifier: Apache-2.0
+import { MLDSA65_PUBLIC_KEY_SIZE } from '@mysten/sui/keypairs/mldsa65';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import { GcpKmsSigner } from '../src/gcp-kms-client.js';
@@ -82,7 +83,7 @@ describe.runIf(E2E_GCP_KMS_TEST_ENABLE === 'true' && GOOGLE_MLDSA_KEY_NAME)(
 
 		it('loads an ML-DSA-65 public key', () => {
 			expect(signer.getKeyScheme()).toBe('MLDSA65');
-			expect(signer.getPublicKey().toRawBytes().length).toBe(1952);
+			expect(signer.getPublicKey().toRawBytes().length).toBe(MLDSA65_PUBLIC_KEY_SIZE);
 		});
 
 		it('signs personal messages and transactions that verify', async () => {

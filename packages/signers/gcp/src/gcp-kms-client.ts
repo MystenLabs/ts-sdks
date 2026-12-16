@@ -6,9 +6,13 @@ import { SIGNATURE_FLAG_TO_SCHEME, Signer } from '@mysten/sui/cryptography';
 import { MLDSA65_SIGNATURE_SIZE, MLDSA65PublicKey } from '@mysten/sui/keypairs/mldsa65';
 import { Secp256k1PublicKey } from '@mysten/sui/keypairs/secp256k1';
 import { Secp256r1PublicKey } from '@mysten/sui/keypairs/secp256r1';
-import { fromBase64 } from '@mysten/sui/utils';
 
-import { getConcatenatedSignature, mlDsa65PublicKeyFromDER, publicKeyFromDER } from './utils.js';
+import {
+	derFromPem,
+	getConcatenatedSignature,
+	mlDsa65PublicKeyFromDER,
+	publicKeyFromDER,
+} from './utils.js';
 
 type GcpKmsClient = Pick<
 	KeyManagementServiceClient,
@@ -160,15 +164,4 @@ async function getPublicKey(client: GcpKmsClient, versionName: string): Promise<
 		default:
 			throw new Error(`Unsupported algorithm: ${response.algorithm}`);
 	}
-}
-
-function derFromPem(pem: string | null | undefined) {
-	if (!pem) throw new Error('No PEM key returned from GCP KMS');
-
-	return fromBase64(
-		pem
-			.replace('-----BEGIN PUBLIC KEY-----', '')
-			.replace('-----END PUBLIC KEY-----', '')
-			.replace(/\s/g, ''),
-	);
 }

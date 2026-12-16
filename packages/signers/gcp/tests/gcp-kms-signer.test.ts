@@ -16,8 +16,8 @@ import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { GcpKmsSigner } from '../src/gcp-kms-client.js';
-import { mlDsa65PublicKeyFromDER } from '../src/utils.js';
-import { createFakeKms } from './fake-kms.js';
+import { derFromPem, mlDsa65PublicKeyFromDER } from '../src/utils.js';
+import { createFakeKms, nodeHasMlDsa } from './fake-kms.js';
 import type { FakeAlgorithm } from './fake-kms.js';
 import cloudKmsMlDsa65 from './fixtures/cloud-kms-mldsa65-public-key.json' with { type: 'json' };
 
@@ -52,7 +52,7 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-describe('GcpKmsSigner with an ML-DSA-65 key', () => {
+describe.skipIf(!nodeHasMlDsa)('GcpKmsSigner with an ML-DSA-65 key', () => {
 	it('loads the public key from the PEM with a single request', async () => {
 		const kms = useFakeKms('PQ_SIGN_ML_DSA_65');
 		const signer = await GcpKmsSigner.fromVersionName(versionName);
@@ -212,9 +212,11 @@ describe('GcpKmsSigner with an ML-DSA-65 key', () => {
 			'No signature returned from GCP KMS',
 		);
 	});
+});
 
+describe('GcpKmsSigner public keys', () => {
 	it('reads the same key from a Cloud KMS PEM as Cloud KMS returns in NIST_PQC format', async () => {
-		const kms = useFakeKms('PQ_SIGN_ML_DSA_65');
+		const kms = useFakeKms('EC_SIGN_P256_SHA256');
 		kms.getPublicKey.mockResolvedValueOnce([
 			{ algorithm: cloudKmsMlDsa65.algorithm, pem: cloudKmsMlDsa65.pem },
 		]);
@@ -223,9 +225,7 @@ describe('GcpKmsSigner with an ML-DSA-65 key', () => {
 
 		expect(signer.getPublicKey().toRawBytes()).toEqual(fromBase64(cloudKmsMlDsa65.nistPqc));
 	});
-});
 
-describe('GcpKmsSigner public key errors', () => {
 	it.each([
 		'PQ_SIGN_ML_DSA_44',
 		'PQ_SIGN_ML_DSA_87',
@@ -233,7 +233,7 @@ describe('GcpKmsSigner public key errors', () => {
 		'PQ_SIGN_SLH_DSA_SHA2_128S',
 		'EC_SIGN_SECP384R1_SHA384',
 	])('rejects %s keys', async (algorithm) => {
-		const kms = useFakeKms('PQ_SIGN_ML_DSA_65');
+		const kms = useFakeKms('EC_SIGN_P256_SHA256');
 		kms.getPublicKey.mockResolvedValueOnce([{ algorithm, pem: cloudKmsMlDsa65.pem }]);
 
 		await expect(GcpKmsSigner.fromVersionName(versionName)).rejects.toThrow(
@@ -242,7 +242,7 @@ describe('GcpKmsSigner public key errors', () => {
 	});
 
 	it('rejects a response without a PEM', async () => {
-		const kms = useFakeKms('PQ_SIGN_ML_DSA_65');
+		const kms = useFakeKms('EC_SIGN_P256_SHA256');
 		kms.getPublicKey.mockResolvedValueOnce([{ algorithm: 'PQ_SIGN_ML_DSA_65', pem: '' }]);
 
 		await expect(GcpKmsSigner.fromVersionName(versionName)).rejects.toThrow(
@@ -251,7 +251,7 @@ describe('GcpKmsSigner public key errors', () => {
 	});
 
 	it('rejects an ML-DSA-65 algorithm whose PEM holds another kind of key', async () => {
-		const kms = useFakeKms('PQ_SIGN_ML_DSA_65');
+		const kms = useFakeKms('EC_SIGN_P256_SHA256');
 		const [ecKey] = await createFakeKms('EC_SIGN_P256_SHA256').getPublicKey({ name: versionName });
 		kms.getPublicKey.mockResolvedValueOnce([{ algorithm: 'PQ_SIGN_ML_DSA_65', pem: ecKey.pem }]);
 
@@ -261,9 +261,7 @@ describe('GcpKmsSigner public key errors', () => {
 	});
 
 	it('rejects an ML-DSA-65 SubjectPublicKeyInfo with a malformed key', () => {
-		const der = Uint8Array.from(
-			Buffer.from(cloudKmsMlDsa65.pem.replace(/-----[^-]+-----|\s/g, ''), 'base64'),
-		);
+		const der = Uint8Array.from(derFromPem(cloudKmsMlDsa65.pem));
 		der[21] = 1; // a non-zero count of unused bits in the BIT STRING
 
 		expect(() => mlDsa65PublicKeyFromDER(der)).toThrow('Unexpected ASN.1 structure');

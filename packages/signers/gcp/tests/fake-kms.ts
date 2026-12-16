@@ -9,6 +9,16 @@ import type { Mock } from 'vitest';
 export type FakeAlgorithm =
 	'EC_SIGN_SECP256K1_SHA256' | 'EC_SIGN_P256_SHA256' | 'PQ_SIGN_ML_DSA_65';
 
+/** Node added ML-DSA to `node:crypto` in 24.7; the package supports older versions. */
+export const nodeHasMlDsa = (() => {
+	try {
+		generateKeyPairSync('ml-dsa-65');
+		return true;
+	} catch {
+		return false;
+	}
+})();
+
 export interface FakeKms {
 	client: {
 		getPublicKey: FakeKms['getPublicKey'];
