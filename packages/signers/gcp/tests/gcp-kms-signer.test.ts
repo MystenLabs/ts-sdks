@@ -139,7 +139,7 @@ describe('GcpKmsSigner with an ML-DSA-65 key', () => {
 		expect(await signer.getPublicKey().verifyTransaction(message, signature)).toBe(false);
 	});
 
-	it('does not reject signatures from an unrelated ML-DSA key', async () => {
+	it('rejects signatures from an unrelated ML-DSA key', async () => {
 		useFakeKms('PQ_SIGN_ML_DSA_65');
 		const signer = await GcpKmsSigner.fromVersionName(versionName);
 		const other = createFakeKms('PQ_SIGN_ML_DSA_65');
