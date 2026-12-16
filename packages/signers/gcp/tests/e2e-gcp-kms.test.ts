@@ -58,3 +58,45 @@ describe.runIf(E2E_GCP_KMS_TEST_ENABLE === 'true')('GCP KMS signer E2E testing',
 		expect(isValid).toBe(true);
 	});
 });
+
+const { GOOGLE_MLDSA_KEY_NAME, GOOGLE_MLDSA_KEY_NAME_VERSION = '1' } = process.env;
+
+describe.runIf(E2E_GCP_KMS_TEST_ENABLE === 'true' && GOOGLE_MLDSA_KEY_NAME)(
+	'GCP KMS signer E2E testing with an ML-DSA-65 key',
+	() => {
+		let signer: GcpKmsSigner;
+		beforeAll(async () => {
+			const { GOOGLE_PROJECT_ID, GOOGLE_LOCATION, GOOGLE_KEYRING } = process.env;
+			if (!GOOGLE_PROJECT_ID || !GOOGLE_LOCATION || !GOOGLE_KEYRING) {
+				throw new Error('Missing one or more required environment variables.');
+			}
+
+			signer = await GcpKmsSigner.fromOptions({
+				projectId: GOOGLE_PROJECT_ID,
+				location: GOOGLE_LOCATION,
+				keyRing: GOOGLE_KEYRING,
+				cryptoKey: GOOGLE_MLDSA_KEY_NAME!,
+				cryptoKeyVersion: GOOGLE_MLDSA_KEY_NAME_VERSION,
+			});
+		});
+
+		it('loads an ML-DSA-65 public key', () => {
+			expect(signer.getKeyScheme()).toBe('MLDSA65');
+			expect(signer.getPublicKey().toRawBytes().length).toBe(1952);
+		});
+
+		it('signs personal messages and transactions that verify', async () => {
+			const message = new TextEncoder().encode('Hello, GCP KMS Signer!');
+			const personal = await signer.signPersonalMessage(message);
+			expect(await signer.getPublicKey().verifyPersonalMessage(message, personal.signature)).toBe(
+				true,
+			);
+
+			const transactionBytes = new Uint8Array(64).fill(7);
+			const tx = await signer.signTransaction(transactionBytes);
+			expect(await signer.getPublicKey().verifyTransaction(transactionBytes, tx.signature)).toBe(
+				true,
+			);
+		});
+	},
+);
