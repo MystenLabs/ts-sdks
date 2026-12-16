@@ -1,5 +1,14 @@
 # @mysten/codegen
 
+## 0.12.31
+
+### Patch Changes
+
+- Updated dependencies [8d888b1]
+- Updated dependencies [cb88e7e]
+- Updated dependencies [1e1cb5a]
+  - @mysten/sui@3.2.0
+
 ## 0.12.30
 
 ## 0.12.29
