@@ -70,16 +70,23 @@ export function derFromPem(pem: string | null | undefined) {
 	);
 }
 
+const ML_DSA_65_OID = '2.16.840.1.101.3.4.3.18';
+const EC_PUBLIC_KEY_OID = '1.2.840.10045.2.1';
+const SECP384R1_OID = '1.3.132.0.34';
+
 /**
- * Returns the content of an SPKI's BIT STRING after checking the algorithm's object identifier,
- * which is the algorithm itself for ML-DSA and the curve, in the parameters, for EC keys.
+ * Returns the content of an SPKI's BIT STRING after checking that its AlgorithmIdentifier holds
+ * `algorithmOids`, in order.
  */
-function spkiKeyBytes(derBytes: Uint8Array, oid: string, oidIndex: number, keyType: string) {
+function spkiKeyBytes(derBytes: Uint8Array, algorithmOids: string[], keyType: string) {
 	const derElement = new DERElement();
 	derElement.fromBytes(derBytes);
 
 	const [algorithm, publicKey] = derElement.components;
-	if (algorithm?.components[oidIndex]?.objectIdentifier.toString() !== oid) {
+	const matches = algorithmOids.every(
+		(oid, i) => algorithm?.components[i]?.objectIdentifier.toString() === oid,
+	);
+	if (!matches) {
 		throw new Error(`Public key is not ${keyType} key`);
 	}
 
@@ -97,7 +104,7 @@ function spkiKeyBytes(derBytes: Uint8Array, oid: string, oidIndex: number, keyTy
  * ([RFC 9881](https://datatracker.ietf.org/doc/html/rfc9881)).
  */
 export function mlDsa65PublicKeyFromDER(derBytes: Uint8Array) {
-	return spkiKeyBytes(derBytes, '2.16.840.1.101.3.4.3.18', 0, 'an ML-DSA-65');
+	return spkiKeyBytes(derBytes, [ML_DSA_65_OID], 'an ML-DSA-65');
 }
 
 /**
@@ -105,7 +112,7 @@ export function mlDsa65PublicKeyFromDER(derBytes: Uint8Array) {
  * ([RFC 5480](https://datatracker.ietf.org/doc/html/rfc5480)).
  */
 export function secp384r1PublicKeyFromDER(derBytes: Uint8Array) {
-	const point = spkiKeyBytes(derBytes, '1.3.132.0.34', 1, 'a P-384');
+	const point = spkiKeyBytes(derBytes, [EC_PUBLIC_KEY_OID, SECP384R1_OID], 'a P-384');
 	return secp384r1.Point.fromBytes(point).toBytes(true);
 }
 
