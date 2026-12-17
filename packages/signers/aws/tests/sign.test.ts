@@ -1,11 +1,13 @@
 // Copyright (c) Mysten Labs, Inc.
 // SPDX-License-Identifier: Apache-2.0
+import { parseSerializedSignature } from '@mysten/sui/cryptography';
 import type { PublicKey } from '@mysten/sui/cryptography';
 import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519';
 import { Secp256k1Keypair } from '@mysten/sui/keypairs/secp256k1';
 import { Secp256r1Keypair } from '@mysten/sui/keypairs/secp256r1';
+import { Secp384r1Keypair } from '@mysten/sui/keypairs/secp384r1';
 import { fromBase64, toBase64 } from '@mysten/sui/utils';
-import { p256 as secp256r1 } from '@noble/curves/nist.js';
+import { p256 as secp256r1, p384 as secp384r1 } from '@noble/curves/nist.js';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -19,7 +21,7 @@ async function sha256(bytes: Uint8Array): Promise<Uint8Array> {
 	return new Uint8Array(await crypto.subtle.digest('SHA-256', bytes as BufferSource));
 }
 
-type EcdsaCurve = typeof secp256k1 | typeof secp256r1;
+type EcdsaCurve = typeof secp256k1 | typeof secp256r1 | typeof secp384r1;
 
 /**
  * Produce a DER-encoded ECDSA signature exactly as AWS KMS would for a `MessageType: 'RAW'` +
@@ -36,15 +38,6 @@ async function kmsEcdsaSignDER(
 ): Promise<Uint8Array> {
 	const digest = await sha256(message);
 	return curve.sign(digest, secretKey, { prehash: false, lowS: false, format: 'der' });
-}
-
-/**
- * Extract the 64-byte compact signature from a serialized Sui signature
- * (1 flag byte + 64 signature bytes + 33 public-key bytes).
- */
-function extractCompactSignature(signature: Uint8Array | string): Uint8Array {
-	const bytes = signature instanceof Uint8Array ? signature : fromBase64(signature);
-	return bytes.slice(1, 65);
 }
 
 describe('AwsKmsSigner signing', () => {
@@ -163,7 +156,7 @@ describe('AwsKmsSigner signing', () => {
 			if (!lastWasHighS) continue;
 
 			// KMS returned a high-S signature; the signer must have normalized it to low-S.
-			const sigBytes = extractCompactSignature(signature);
+			const sigBytes = parseSerializedSignature(signature).signature!;
 			expect(curve.Signature.fromBytes(sigBytes, 'compact').hasHighS()).toBe(false);
 			expect(await publicKey.verifyPersonalMessage(message, signature)).toBe(true);
 			return;
@@ -181,5 +174,11 @@ describe('AwsKmsSigner signing', () => {
 		const secretKey = secp256r1.utils.randomSecretKey();
 		const publicKey = Secp256r1Keypair.fromSecretKey(secretKey).getPublicKey();
 		await expectHighSNormalized(secp256r1, publicKey, secretKey);
+	});
+
+	it('normalizes a high-S Secp384r1 signature from KMS to low-S', async () => {
+		const secretKey = secp384r1.utils.randomSecretKey();
+		const publicKey = Secp384r1Keypair.fromSecretKey(secretKey).getPublicKey();
+		await expectHighSNormalized(secp384r1, publicKey, secretKey);
 	});
 });

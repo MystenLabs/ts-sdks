@@ -11,6 +11,7 @@ import { MultiSigPublicKey, MultiSigSigner } from '@mysten/sui/multisig';
 import { fromBase64, toBase64 } from '@mysten/sui/utils';
 import { verifyPersonalMessageSignature, verifyTransactionSignature } from '@mysten/sui/verify';
 import { p256, p384 } from '@noble/curves/nist.js';
+import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { blake2b } from '@noble/hashes/blake2.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -232,17 +233,6 @@ describe('AwsKmsSigner with a P-384 key', () => {
 		);
 	});
 
-	it('always returns low-S compact signatures', async () => {
-		useFakeKms('ECC_NIST_P384');
-		const signer = await AwsKmsSigner.fromKeyId('k', options);
-
-		for (let i = 0; i < 16; i++) {
-			const signature = await signer.sign(new Uint8Array([i]));
-			expect(signature.length).toBe(96);
-			expect(p384.Signature.fromBytes(signature, 'compact').hasHighS()).toBe(false);
-		}
-	});
-
 	it('rejects an ECC_NIST_P384 key spec whose public key is on another curve', () => {
 		const spki = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).publicKey.export({
 			format: 'der',
@@ -264,6 +254,29 @@ describe('AwsKmsSigner with a P-384 key', () => {
 });
 
 describe('AwsKmsSigner key specs', () => {
+	it.each([
+		['ECC_SECG_P256K1', 'secp256k1', 'Secp256k1', secp256k1],
+		['ECC_NIST_P256', 'prime256v1', 'Secp256r1', p256],
+	] as const)('loads the public key of %s keys', async (keySpec, namedCurve, scheme, curve) => {
+		const { publicKey } = generateKeyPairSync('ec', { namedCurve });
+		vi.spyOn(AwsKmsClient.prototype, 'runCommand').mockResolvedValue({
+			KeyId: 'k',
+			KeySpec: keySpec,
+			PublicKey: toBase64(publicKey.export({ format: 'der', type: 'spki' })),
+		} as never);
+
+		const signer = await AwsKmsSigner.fromKeyId('k', options);
+
+		expect(signer.getKeyScheme()).toBe(scheme);
+		const jwk = publicKey.export({ format: 'jwk' });
+		const coordinate = (value: string) =>
+			BigInt(`0x${Buffer.from(value, 'base64url').toString('hex')}`);
+		expect(curve.Point.fromBytes(signer.getPublicKey().toRawBytes()).toAffine()).toEqual({
+			x: coordinate(jwk.x!),
+			y: coordinate(jwk.y!),
+		});
+	});
+
 	it('rejects a supplied public key of another scheme before sending a Sign request', async () => {
 		const client = new AwsKmsClient(options);
 		const command = vi.spyOn(client, 'runCommand');
