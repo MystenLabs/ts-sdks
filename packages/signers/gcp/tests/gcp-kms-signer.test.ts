@@ -341,9 +341,11 @@ describe.each([
 		const signer = await GcpKmsSigner.fromVersionName(versionName);
 
 		for (let i = 0; i < 16; i++) {
-			const signature = await signer.sign(new Uint8Array([i]));
+			const data = new Uint8Array([i]);
+			const signature = await signer.sign(data);
 			expect(signature.length).toBe(size);
 			expect(curve.Signature.fromBytes(signature, 'compact').hasHighS()).toBe(false);
+			expect(await signer.getPublicKey().verify(data, signature)).toBe(true);
 		}
 	});
 });
