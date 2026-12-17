@@ -1,5 +1,13 @@
 # @mysten/gcp-kms-signer
 
+## 0.4.0
+
+### Minor Changes
+
+- 3a19da8: Support ML-DSA-65 keys (`PQ_SIGN_ML_DSA_65`) in `GcpKmsSigner`.
+- e9fe22f: Support P-384 keys (`EC_SIGN_P384_SHA384`) in `GcpKmsSigner`. Requires `@mysten/sui`
+  3.2.0 or later.
+
 ## 0.3.6
 
 ## 0.3.5

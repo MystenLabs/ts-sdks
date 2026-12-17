@@ -1,5 +1,15 @@
 # @mysten/signers
 
+## 2.0.7
+
+### Patch Changes
+
+- Updated dependencies [d210e71]
+- Updated dependencies [3a19da8]
+- Updated dependencies [e9fe22f]
+  - @mysten/aws-kms-signer@0.5.0
+  - @mysten/gcp-kms-signer@0.4.0
+
 ## 2.0.6
 
 ## 2.0.5
