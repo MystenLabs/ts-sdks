@@ -8,6 +8,8 @@ keywords:
   - KMS
   - Secp256k1
   - Secp256r1
+  - ML-DSA-65
+  - post-quantum
   - Google Cloud
   - Sui
   - TypeScript SDK
@@ -37,8 +39,16 @@ The `GcpKmsSigner` signs Sui transactions using a key held in
 [Google Cloud KMS](https://cloud.google.com/kms). The private key never leaves GCP; the signer sends
 the message digest to KMS and receives the signature back.
 
-GCP KMS supports the `Secp256k1` and `Secp256r1` schemes. The curve of the KMS key determines the
-signature scheme (`EC_SIGN_SECP256K1_SHA256` → `Secp256k1`, `EC_SIGN_P256_SHA256` → `Secp256r1`).
+The algorithm of the KMS key determines the signature scheme:
+
+| KMS algorithm              | Sui scheme  |
+| -------------------------- | ----------- |
+| `EC_SIGN_SECP256K1_SHA256` | `Secp256k1` |
+| `EC_SIGN_P256_SHA256`      | `Secp256r1` |
+| `PQ_SIGN_ML_DSA_65`        | `MLDSA65`   |
+
+Other algorithms, including `PQ_SIGN_ML_DSA_65_EXTERNAL_MU`, aren't supported. An ML-DSA-65 key
+signs with an empty context string, so don't use a key that signs for Sui to sign for anything else.
 
 ## Installation
 

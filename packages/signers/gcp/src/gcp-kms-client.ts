@@ -3,11 +3,16 @@
 import { KeyManagementServiceClient } from '@google-cloud/kms';
 import type { PublicKey, SignatureFlag } from '@mysten/sui/cryptography';
 import { SIGNATURE_FLAG_TO_SCHEME, Signer } from '@mysten/sui/cryptography';
+import { MLDSA65_SIGNATURE_SIZE, MLDSA65PublicKey } from '@mysten/sui/keypairs/mldsa65';
 import { Secp256k1PublicKey } from '@mysten/sui/keypairs/secp256k1';
 import { Secp256r1PublicKey } from '@mysten/sui/keypairs/secp256r1';
-import { fromBase64 } from '@mysten/sui/utils';
 
-import { getConcatenatedSignature, publicKeyFromDER } from './utils.js';
+import {
+	derFromPem,
+	getConcatenatedSignature,
+	mlDsa65PublicKeyFromDER,
+	publicKeyFromDER,
+} from './utils.js';
 
 type GcpKmsClient = Pick<
 	KeyManagementServiceClient,
@@ -57,7 +62,7 @@ export class GcpKmsSigner extends Signer {
 
 	/**
 	 * Retrieves the key scheme used by this signer.
-	 * @returns GCP supports only `Secp256k1` and `Secp256r1` schemes.
+	 * @returns `Secp256k1`, `Secp256r1` or `MLDSA65`, depending on the KMS key's algorithm.
 	 */
 	getKeyScheme() {
 		return SIGNATURE_FLAG_TO_SCHEME[this.#publicKey.flag() as SignatureFlag];
@@ -65,8 +70,7 @@ export class GcpKmsSigner extends Signer {
 
 	/**
 	 * Retrieves the public key associated with this signer.
-	 * @returns The Secp256k1PublicKey instance.
-	 * @throws Will throw an error if the public key has not been initialized.
+	 * @returns The public key of the KMS key version.
 	 */
 	getPublicKey() {
 		return this.#publicKey;
@@ -84,11 +88,25 @@ export class GcpKmsSigner extends Signer {
 			data: bytes,
 		});
 
-		if (!signResponse.signature) {
+		if (!signResponse.signature?.length) {
 			throw new Error('No signature returned from GCP KMS');
 		}
 
-		return getConcatenatedSignature(signResponse.signature as Uint8Array, this.getKeyScheme());
+		const signature = Uint8Array.from(signResponse.signature as Uint8Array);
+		const scheme = this.getKeyScheme();
+
+		// Cloud KMS signs ML-DSA with pure ML-DSA and returns the raw FIPS 204 signature;
+		// only the ECDSA schemes come back DER-encoded.
+		if (scheme === 'MLDSA65') {
+			if (signature.length !== MLDSA65_SIGNATURE_SIZE) {
+				throw new Error(
+					`Expected a ${MLDSA65_SIGNATURE_SIZE}-byte ML-DSA-65 signature from GCP KMS, got ${signature.length} bytes`,
+				);
+			}
+			return signature;
+		}
+
+		return getConcatenatedSignature(signature, scheme);
 	}
 
 	/**
@@ -134,25 +152,16 @@ export class GcpKmsSigner extends Signer {
  * Retrieves the public key associated with the given version name.
  */
 async function getPublicKey(client: GcpKmsClient, versionName: string): Promise<PublicKey> {
-	const [publicKey] = await client.getPublicKey({ name: versionName });
+	const [response] = await client.getPublicKey({ name: versionName });
 
-	const { algorithm, pem } = publicKey;
-
-	if (!pem) throw new Error('No PEM key returned from GCP KMS');
-
-	const base64 = pem
-		.replace('-----BEGIN PUBLIC KEY-----', '')
-		.replace('-----END PUBLIC KEY-----', '')
-		.replace(/\s/g, '');
-
-	const compressedKey = publicKeyFromDER(fromBase64(base64));
-
-	switch (algorithm) {
+	switch (response.algorithm) {
 		case 'EC_SIGN_SECP256K1_SHA256':
-			return new Secp256k1PublicKey(compressedKey);
+			return new Secp256k1PublicKey(publicKeyFromDER(derFromPem(response.pem)));
 		case 'EC_SIGN_P256_SHA256':
-			return new Secp256r1PublicKey(compressedKey);
+			return new Secp256r1PublicKey(publicKeyFromDER(derFromPem(response.pem)));
+		case 'PQ_SIGN_ML_DSA_65':
+			return new MLDSA65PublicKey(mlDsa65PublicKeyFromDER(derFromPem(response.pem)));
 		default:
-			throw new Error(`Unsupported algorithm: ${algorithm}`);
+			throw new Error(`Unsupported algorithm: ${response.algorithm}`);
 	}
 }
