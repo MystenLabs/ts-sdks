@@ -8,6 +8,8 @@ keywords:
   - KMS
   - Secp256k1
   - Secp256r1
+  - Secp384r1
+  - P-384
   - ML-DSA-65
   - post-quantum
   - Google Cloud
@@ -45,6 +47,7 @@ The algorithm of the KMS key determines the signature scheme:
 | -------------------------- | ----------- |
 | `EC_SIGN_SECP256K1_SHA256` | `Secp256k1` |
 | `EC_SIGN_P256_SHA256`      | `Secp256r1` |
+| `EC_SIGN_P384_SHA384`      | `Secp384r1` |
 | `PQ_SIGN_ML_DSA_65`        | `MLDSA65`   |
 
 Other algorithms, including `PQ_SIGN_ML_DSA_65_EXTERNAL_MU`, aren't supported. An ML-DSA-65 key

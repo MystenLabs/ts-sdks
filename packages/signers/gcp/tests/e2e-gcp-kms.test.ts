@@ -1,6 +1,7 @@
 // Copyright (c) Mysten Labs, Inc.
 // SPDX-License-Identifier: Apache-2.0
 import { MLDSA65_PUBLIC_KEY_SIZE } from '@mysten/sui/keypairs/mldsa65';
+import { SECP384R1_PUBLIC_KEY_SIZE } from '@mysten/sui/keypairs/secp384r1';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import { GcpKmsSigner } from '../src/gcp-kms-client.js';
@@ -60,11 +61,18 @@ describe.runIf(E2E_GCP_KMS_TEST_ENABLE === 'true')('GCP KMS signer E2E testing',
 	});
 });
 
-const { GOOGLE_MLDSA_KEY_NAME, GOOGLE_MLDSA_KEY_NAME_VERSION = '1' } = process.env;
+const {
+	GOOGLE_MLDSA_KEY_NAME,
+	GOOGLE_MLDSA_KEY_NAME_VERSION = '1',
+	GOOGLE_P384_KEY_NAME,
+	GOOGLE_P384_KEY_NAME_VERSION = '1',
+} = process.env;
 
-describe.runIf(E2E_GCP_KMS_TEST_ENABLE === 'true' && GOOGLE_MLDSA_KEY_NAME)(
-	'GCP KMS signer E2E testing with an ML-DSA-65 key',
-	() => {
+describe.each([
+	['MLDSA65', MLDSA65_PUBLIC_KEY_SIZE, GOOGLE_MLDSA_KEY_NAME, GOOGLE_MLDSA_KEY_NAME_VERSION],
+	['Secp384r1', SECP384R1_PUBLIC_KEY_SIZE, GOOGLE_P384_KEY_NAME, GOOGLE_P384_KEY_NAME_VERSION],
+] as const)('GCP KMS signer E2E testing with a %s key', (scheme, size, keyName, keyVersion) => {
+	describe.runIf(E2E_GCP_KMS_TEST_ENABLE === 'true' && keyName)('when configured', () => {
 		let signer: GcpKmsSigner;
 		beforeAll(async () => {
 			const { GOOGLE_PROJECT_ID, GOOGLE_LOCATION, GOOGLE_KEYRING } = process.env;
@@ -76,28 +84,28 @@ describe.runIf(E2E_GCP_KMS_TEST_ENABLE === 'true' && GOOGLE_MLDSA_KEY_NAME)(
 				projectId: GOOGLE_PROJECT_ID,
 				location: GOOGLE_LOCATION,
 				keyRing: GOOGLE_KEYRING,
-				cryptoKey: GOOGLE_MLDSA_KEY_NAME!,
-				cryptoKeyVersion: GOOGLE_MLDSA_KEY_NAME_VERSION,
+				cryptoKey: keyName!,
+				cryptoKeyVersion: keyVersion,
 			});
 		});
 
-		it('loads an ML-DSA-65 public key', () => {
-			expect(signer.getKeyScheme()).toBe('MLDSA65');
-			expect(signer.getPublicKey().toRawBytes().length).toBe(MLDSA65_PUBLIC_KEY_SIZE);
+		it('loads the public key', () => {
+			expect(signer.getKeyScheme()).toBe(scheme);
+			expect(signer.getPublicKey().toRawBytes().length).toBe(size);
 		});
 
+		// ECDSA signatures from KMS have a high `s` about half the time, so sign more than once.
 		it('signs personal messages and transactions that verify', async () => {
-			const message = new TextEncoder().encode('Hello, GCP KMS Signer!');
-			const personal = await signer.signPersonalMessage(message);
-			expect(await signer.getPublicKey().verifyPersonalMessage(message, personal.signature)).toBe(
-				true,
-			);
+			const publicKey = signer.getPublicKey();
+			for (let i = 0; i < 8; i++) {
+				const message = new TextEncoder().encode(`Hello, GCP KMS Signer! ${i}`);
+				const personal = await signer.signPersonalMessage(message);
+				expect(await publicKey.verifyPersonalMessage(message, personal.signature)).toBe(true);
 
-			const transactionBytes = new Uint8Array(64).fill(7);
-			const tx = await signer.signTransaction(transactionBytes);
-			expect(await signer.getPublicKey().verifyTransaction(transactionBytes, tx.signature)).toBe(
-				true,
-			);
+				const transactionBytes = new Uint8Array(64).fill(i);
+				const tx = await signer.signTransaction(transactionBytes);
+				expect(await publicKey.verifyTransaction(transactionBytes, tx.signature)).toBe(true);
+			}
 		});
-	},
-);
+	});
+});

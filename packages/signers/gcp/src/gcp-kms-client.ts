@@ -6,12 +6,14 @@ import { SIGNATURE_FLAG_TO_SCHEME, Signer } from '@mysten/sui/cryptography';
 import { MLDSA65_SIGNATURE_SIZE, MLDSA65PublicKey } from '@mysten/sui/keypairs/mldsa65';
 import { Secp256k1PublicKey } from '@mysten/sui/keypairs/secp256k1';
 import { Secp256r1PublicKey } from '@mysten/sui/keypairs/secp256r1';
+import { Secp384r1PublicKey } from '@mysten/sui/keypairs/secp384r1';
 
 import {
 	derFromPem,
 	getConcatenatedSignature,
 	mlDsa65PublicKeyFromDER,
 	publicKeyFromDER,
+	secp384r1PublicKeyFromDER,
 } from './utils.js';
 
 type GcpKmsClient = Pick<
@@ -62,7 +64,7 @@ export class GcpKmsSigner extends Signer {
 
 	/**
 	 * Retrieves the key scheme used by this signer.
-	 * @returns `Secp256k1`, `Secp256r1` or `MLDSA65`, depending on the KMS key's algorithm.
+	 * @returns `Secp256k1`, `Secp256r1`, `Secp384r1` or `MLDSA65`, depending on the KMS key's algorithm.
 	 */
 	getKeyScheme() {
 		return SIGNATURE_FLAG_TO_SCHEME[this.#publicKey.flag() as SignatureFlag];
@@ -159,6 +161,8 @@ async function getPublicKey(client: GcpKmsClient, versionName: string): Promise<
 			return new Secp256k1PublicKey(publicKeyFromDER(derFromPem(response.pem)));
 		case 'EC_SIGN_P256_SHA256':
 			return new Secp256r1PublicKey(publicKeyFromDER(derFromPem(response.pem)));
+		case 'EC_SIGN_P384_SHA384':
+			return new Secp384r1PublicKey(secp384r1PublicKeyFromDER(derFromPem(response.pem)));
 		case 'PQ_SIGN_ML_DSA_65':
 			return new MLDSA65PublicKey(mlDsa65PublicKeyFromDER(derFromPem(response.pem)));
 		default:
