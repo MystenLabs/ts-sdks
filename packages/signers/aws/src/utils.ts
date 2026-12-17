@@ -1,9 +1,10 @@
 // Copyright (c) Mysten Labs, Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-import { p256 as secp256r1 } from '@noble/curves/nist.js';
+import { p256 as secp256r1, p384 as secp384r1 } from '@noble/curves/nist.js';
+import type { ECDSA } from '@noble/curves/abstract/weierstrass.js';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
-import { ASN1Construction, ASN1TagClass, DERElement } from 'asn1-ts';
+import { ASN1Construction, ASN1TagClass, ASN1UniversalType, DERElement } from 'asn1-ts';
 
 /** The total number of bits in the DER bit string for the uncompressed public key. */
 export const DER_BIT_STRING_LENGTH = 520;
@@ -68,6 +69,52 @@ export function publicKeyFromEd25519DER(derBytes: Uint8Array): Uint8Array {
 	return derBytes.slice(ED25519_SPKI_PREFIX.length);
 }
 
+const ML_DSA_65_OID = '2.16.840.1.101.3.4.3.18';
+const EC_PUBLIC_KEY_OID = '1.2.840.10045.2.1';
+const SECP384R1_OID = '1.3.132.0.34';
+
+/**
+ * Returns the content of an SPKI's BIT STRING after checking that its AlgorithmIdentifier holds
+ * `algorithmOids`, in order.
+ */
+function spkiKeyBytes(derBytes: Uint8Array, algorithmOids: string[], keyType: string) {
+	const derElement = new DERElement();
+	derElement.fromBytes(derBytes);
+
+	const [algorithm, publicKey] = derElement.components;
+	const matches = algorithmOids.every(
+		(oid, i) => algorithm?.components[i]?.objectIdentifier.toString() === oid,
+	);
+	if (!matches) {
+		throw new Error(`Public key is not ${keyType} key`);
+	}
+
+	// The first byte of a BIT STRING's content counts the unused bits of its last byte.
+	const bitString = publicKey?.value;
+	if (publicKey?.tagNumber !== ASN1UniversalType.bitString || bitString?.[0] !== 0) {
+		throw new Error('Unexpected ASN.1 structure');
+	}
+
+	return bitString.slice(1);
+}
+
+/**
+ * Extracts the raw FIPS 204 public key from an ML-DSA-65 SubjectPublicKeyInfo
+ * ([RFC 9881](https://datatracker.ietf.org/doc/html/rfc9881)).
+ */
+export function mlDsa65PublicKeyFromDER(derBytes: Uint8Array) {
+	return spkiKeyBytes(derBytes, [ML_DSA_65_OID], 'an ML-DSA-65');
+}
+
+/**
+ * Extracts the compressed public key from a P-384 SubjectPublicKeyInfo
+ * ([RFC 5480](https://datatracker.ietf.org/doc/html/rfc5480)).
+ */
+export function secp384r1PublicKeyFromDER(derBytes: Uint8Array) {
+	const point = spkiKeyBytes(derBytes, [EC_PUBLIC_KEY_OID, SECP384R1_OID], 'a P-384');
+	return secp384r1.Point.fromBytes(point).toBytes(true);
+}
+
 export function publicKeyFromDER(derBytes: Uint8Array) {
 	const encodedData: Uint8Array = derBytes;
 	const derElement = new DERElement();
@@ -91,9 +138,21 @@ export function publicKeyFromDER(derBytes: Uint8Array) {
 	return compressPublicKeyClamped(publicKeyElement.bitString);
 }
 
+/** The curve of each ECDSA scheme, whose signatures KMS returns DER-encoded. */
+const ECDSA_CURVES: Record<string, ECDSA> = {
+	Secp256k1: secp256k1,
+	Secp256r1: secp256r1,
+	Secp384r1: secp384r1,
+};
+
 export function getConcatenatedSignature(signature: Uint8Array, keyScheme: string) {
 	if (!signature || signature.length === 0) {
 		throw new Error('Invalid signature');
+	}
+
+	const curve = ECDSA_CURVES[keyScheme];
+	if (!curve) {
+		throw new Error('Unsupported key scheme');
 	}
 
 	// Initialize a DERElement to parse the DER-encoded signature
@@ -102,26 +161,11 @@ export function getConcatenatedSignature(signature: Uint8Array, keyScheme: strin
 
 	const [r, s] = derElement.toJSON() as [string, string];
 
-	switch (keyScheme) {
-		case 'Secp256k1': {
-			const sig = new secp256k1.Signature(BigInt(r), BigInt(s));
-			const normalized = sig.hasHighS()
-				? new secp256k1.Signature(sig.r, secp256k1.Point.Fn.neg(sig.s))
-				: sig;
+	// Sui requires low-S signatures, and KMS doesn't normalize them.
+	const sig = new curve.Signature(BigInt(r), BigInt(s));
+	const normalized = sig.hasHighS() ? new curve.Signature(sig.r, curve.Point.Fn.neg(sig.s)) : sig;
 
-			return normalized.toBytes('compact') as Uint8Array<ArrayBuffer>;
-		}
-		case 'Secp256r1': {
-			const sig = new secp256r1.Signature(BigInt(r), BigInt(s));
-			const normalized = sig.hasHighS()
-				? new secp256r1.Signature(sig.r, secp256r1.Point.Fn.neg(sig.s))
-				: sig;
-
-			return normalized.toBytes('compact') as Uint8Array<ArrayBuffer>;
-		}
-		default:
-			throw new Error('Unsupported key scheme');
-	}
+	return normalized.toBytes('compact') as Uint8Array<ArrayBuffer>;
 }
 
 /**

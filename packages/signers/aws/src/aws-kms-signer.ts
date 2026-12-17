@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { PublicKey, SignatureFlag } from '@mysten/sui/cryptography';
 import { SIGNATURE_FLAG_TO_SCHEME, Signer } from '@mysten/sui/cryptography';
+import { MLDSA65_SIGNATURE_SIZE } from '@mysten/sui/keypairs/mldsa65';
 import { fromBase64, toBase64 } from '@mysten/sui/utils';
 
 import type { AwsClientOptions } from './aws-client.js';
@@ -14,13 +15,15 @@ import { getConcatenatedSignature } from './utils.js';
  *
  * - Ed25519 keys use EdDSA and return a raw 64-byte signature, so no DER parsing or low-S
  *   normalization is needed.
+ * - ML-DSA-65 keys sign the message with pure ML-DSA and an empty context, and return the raw
+ *   FIPS 204 signature.
  * - The ECDSA curves return a DER-encoded signature that is parsed, low-S normalized, and
  *   concatenated into compact form by `getConcatenatedSignature`.
  */
 const SIGNING_ALGORITHMS: Record<
 	string,
 	{
-		algorithm: 'ED25519_SHA_512' | 'ECDSA_SHA_256';
+		algorithm: 'ED25519_SHA_512' | 'ECDSA_SHA_256' | 'ECDSA_SHA_384' | 'ML_DSA_SHAKE_256';
 		format: (signature: Uint8Array) => Uint8Array<ArrayBuffer>;
 	}
 > = {
@@ -35,6 +38,21 @@ const SIGNING_ALGORITHMS: Record<
 	Secp256r1: {
 		algorithm: 'ECDSA_SHA_256',
 		format: (signature) => getConcatenatedSignature(signature, 'Secp256r1'),
+	},
+	Secp384r1: {
+		algorithm: 'ECDSA_SHA_384',
+		format: (signature) => getConcatenatedSignature(signature, 'Secp384r1'),
+	},
+	MLDSA65: {
+		algorithm: 'ML_DSA_SHAKE_256',
+		format: (signature) => {
+			if (signature.length !== MLDSA65_SIGNATURE_SIZE) {
+				throw new Error(
+					`Expected a ${MLDSA65_SIGNATURE_SIZE}-byte ML-DSA-65 signature from AWS KMS, got ${signature.length} bytes`,
+				);
+			}
+			return signature as Uint8Array<ArrayBuffer>;
+		},
 	},
 };
 
@@ -80,7 +98,8 @@ export class AwsKmsSigner extends Signer {
 
 	/**
 	 * Retrieves the key scheme used by this signer.
-	 * @returns The scheme derived from the public key — `Ed25519`, `Secp256k1`, or `Secp256r1`.
+	 * @returns The scheme derived from the public key: `Ed25519`, `Secp256k1`, `Secp256r1`,
+	 * `Secp384r1` or `MLDSA65`.
 	 */
 	getKeyScheme() {
 		return SIGNATURE_FLAG_TO_SCHEME[this.#publicKey.flag() as SignatureFlag];
@@ -88,7 +107,7 @@ export class AwsKmsSigner extends Signer {
 
 	/**
 	 * Retrieves the public key associated with this signer.
-	 * @returns The public key instance (`Ed25519PublicKey`, `Secp256k1PublicKey`, or `Secp256r1PublicKey`).
+	 * @returns The public key of the KMS key.
 	 * @throws Will throw an error if the public key has not been initialized.
 	 */
 	getPublicKey() {

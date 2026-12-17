@@ -9,6 +9,10 @@ keywords:
   - Ed25519
   - Secp256k1
   - Secp256r1
+  - Secp384r1
+  - P-384
+  - ML-DSA-65
+  - post-quantum
   - Sui
   - TypeScript SDK
 questions:
@@ -37,9 +41,18 @@ The `AwsKmsSigner` signs Sui transactions using a key held in
 [AWS Key Management Service](https://aws.amazon.com/kms/). The private key never leaves AWS; the
 signer sends the message to KMS and receives the signature back.
 
-AWS KMS supports the `Ed25519`, `Secp256k1`, and `Secp256r1` schemes. The curve of the KMS key
-determines the signature scheme (`ECC_NIST_EDWARDS25519` → `Ed25519`, `ECC_SECG_P256K1` →
-`Secp256k1`, `ECC_NIST_P256` → `Secp256r1`). `Ed25519` is Sui's native scheme.
+The key spec of the KMS key determines the signature scheme:
+
+| KMS key spec            | Sui scheme  |
+| ----------------------- | ----------- |
+| `ECC_NIST_EDWARDS25519` | `Ed25519`   |
+| `ECC_SECG_P256K1`       | `Secp256k1` |
+| `ECC_NIST_P256`         | `Secp256r1` |
+| `ECC_NIST_P384`         | `Secp384r1` |
+| `ML_DSA_65`             | `MLDSA65`   |
+
+Other key specs, including `ML_DSA_44` and `ML_DSA_87`, aren't supported. An ML-DSA-65 key signs
+with an empty context string, so don't use a key that signs for Sui to sign for anything else.
 
 <Callout type="warn">
 	The AWS KMS Signer requires Node.js >= 22 (the package's `engines.node` constraint) and relies on
