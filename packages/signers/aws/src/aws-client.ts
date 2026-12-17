@@ -2,12 +2,19 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Ed25519PublicKey } from '@mysten/sui/keypairs/ed25519';
+import { MLDSA65PublicKey } from '@mysten/sui/keypairs/mldsa65';
 import { Secp256k1PublicKey } from '@mysten/sui/keypairs/secp256k1';
 import { Secp256r1PublicKey } from '@mysten/sui/keypairs/secp256r1';
+import { Secp384r1PublicKey } from '@mysten/sui/keypairs/secp384r1';
 import { fromBase64 } from '@mysten/sui/utils';
 
 import { AwsClient } from './aws4fetch.js';
-import { publicKeyFromDER, publicKeyFromEd25519DER } from './utils.js';
+import {
+	mlDsa65PublicKeyFromDER,
+	publicKeyFromDER,
+	publicKeyFromEd25519DER,
+	secp384r1PublicKeyFromDER,
+} from './utils.js';
 
 interface KmsCommands {
 	Sign: {
@@ -15,7 +22,7 @@ interface KmsCommands {
 			KeyId: string;
 			Message: string;
 			MessageType: 'RAW' | 'DIGEST';
-			SigningAlgorithm: 'ECDSA_SHA_256' | 'ED25519_SHA_512';
+			SigningAlgorithm: 'ECDSA_SHA_256' | 'ECDSA_SHA_384' | 'ED25519_SHA_512' | 'ML_DSA_SHAKE_256';
 		};
 		response: {
 			KeyId: string;
@@ -111,6 +118,10 @@ export class AwsKmsClient extends AwsClient {
 				return new Secp256r1PublicKey(publicKeyFromDER(derBytes));
 			case 'ECC_SECG_P256K1':
 				return new Secp256k1PublicKey(publicKeyFromDER(derBytes));
+			case 'ECC_NIST_P384':
+				return new Secp384r1PublicKey(secp384r1PublicKeyFromDER(derBytes));
+			case 'ML_DSA_65':
+				return new MLDSA65PublicKey(mlDsa65PublicKeyFromDER(derBytes));
 			case 'ECC_NIST_EDWARDS25519':
 				return new Ed25519PublicKey(publicKeyFromEd25519DER(derBytes));
 			default:

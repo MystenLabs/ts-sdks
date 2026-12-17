@@ -1027,7 +1027,7 @@ importers:
   packages/signers/aws:
     dependencies:
       '@mysten/sui':
-        specifier: workspace:^3.0.0
+        specifier: workspace:^3.2.0
         version: link:../../sui
       '@noble/curves':
         specifier: ^2.3.0
@@ -1036,6 +1036,9 @@ importers:
         specifier: ^11.1.0
         version: 11.1.0
     devDependencies:
+      '@noble/hashes':
+        specifier: ^2.3.0
+        version: 2.4.0
       '@types/node':
         specifier: ^26.2.0
         version: 26.2.0
