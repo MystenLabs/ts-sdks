@@ -1,28 +1,34 @@
 // Copyright (c) Mysten Labs, Inc.
 // SPDX-License-Identifier: Apache-2.0
+import { createPublicKey } from 'node:crypto';
+
 import { KeyManagementServiceClient } from '@google-cloud/kms';
 import { messageWithIntent, parseSerializedSignature } from '@mysten/sui/cryptography';
 import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519';
 import { MLDSA65_SIGNATURE_SIZE, MLDSA65PublicKey } from '@mysten/sui/keypairs/mldsa65';
 import { Secp256k1PublicKey } from '@mysten/sui/keypairs/secp256k1';
 import { Secp256r1PublicKey } from '@mysten/sui/keypairs/secp256r1';
+import { Secp384r1PublicKey } from '@mysten/sui/keypairs/secp384r1';
 import { MultiSigPublicKey, MultiSigSigner } from '@mysten/sui/multisig';
 import { Transaction } from '@mysten/sui/transactions';
 import { fromBase64, normalizeSuiAddress } from '@mysten/sui/utils';
 import { verifyPersonalMessageSignature, verifyTransactionSignature } from '@mysten/sui/verify';
 import { blake2b } from '@noble/hashes/blake2.js';
-import { p256 } from '@noble/curves/nist.js';
+import { p256, p384 } from '@noble/curves/nist.js';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { GcpKmsSigner } from '../src/gcp-kms-client.js';
-import { derFromPem, mlDsa65PublicKeyFromDER } from '../src/utils.js';
+import { derFromPem, mlDsa65PublicKeyFromDER, secp384r1PublicKeyFromDER } from '../src/utils.js';
 import { createFakeKms, nodeHasMlDsa } from './fake-kms.js';
 import type { FakeAlgorithm } from './fake-kms.js';
 import cloudKmsMlDsa65 from './fixtures/cloud-kms-mldsa65-public-key.json' with { type: 'json' };
 
 const versionName = 'projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1';
 const message = new TextEncoder().encode('Hello, GCP KMS Signer!');
+
+const coordinate = (base64url: string) =>
+	BigInt(`0x${Buffer.from(base64url, 'base64url').toString('hex')}`);
 
 /** Routes the real client's RPCs to the fake, so `fromVersionName`/`fromOptions` are covered. */
 function useFakeKms(algorithm: FakeAlgorithm) {
@@ -214,6 +220,8 @@ describe.skipIf(!nodeHasMlDsa)('GcpKmsSigner with an ML-DSA-65 key', () => {
 	});
 });
 
+// The EC fake only routes the client's RPCs; each test stubs the response itself, so this
+// block also runs on Node versions without ML-DSA in node:crypto.
 describe('GcpKmsSigner public keys', () => {
 	it('reads the same key from a Cloud KMS PEM as Cloud KMS returns in NIST_PQC format', async () => {
 		const kms = useFakeKms('EC_SIGN_P256_SHA256');
@@ -231,7 +239,7 @@ describe('GcpKmsSigner public keys', () => {
 		'PQ_SIGN_ML_DSA_87',
 		'PQ_SIGN_ML_DSA_65_EXTERNAL_MU',
 		'PQ_SIGN_SLH_DSA_SHA2_128S',
-		'EC_SIGN_SECP384R1_SHA384',
+		'EC_SIGN_ED25519',
 	])('rejects %s keys', async (algorithm) => {
 		const kms = useFakeKms('EC_SIGN_P256_SHA256');
 		kms.getPublicKey.mockResolvedValueOnce([{ algorithm, pem: cloudKmsMlDsa65.pem }]);
@@ -261,17 +269,42 @@ describe('GcpKmsSigner public keys', () => {
 	});
 
 	it('rejects an ML-DSA-65 SubjectPublicKeyInfo with a malformed key', () => {
-		const der = Uint8Array.from(derFromPem(cloudKmsMlDsa65.pem));
+		const der = derFromPem(cloudKmsMlDsa65.pem);
 		der[21] = 1; // a non-zero count of unused bits in the BIT STRING
 
 		expect(() => mlDsa65PublicKeyFromDER(der)).toThrow('Unexpected ASN.1 structure');
 	});
+
+	it('rejects a P-384 algorithm whose PEM holds a key on another curve', async () => {
+		const kms = useFakeKms('EC_SIGN_P256_SHA256');
+		const [p256Key] = await createFakeKms('EC_SIGN_P256_SHA256').getPublicKey({
+			name: versionName,
+		});
+		kms.getPublicKey.mockResolvedValueOnce([
+			{ algorithm: 'EC_SIGN_P384_SHA384', pem: p256Key.pem },
+		]);
+
+		await expect(GcpKmsSigner.fromVersionName(versionName)).rejects.toThrow(
+			'Public key is not a P-384 key',
+		);
+	});
+
+	it('rejects a P-384 SubjectPublicKeyInfo with a malformed key', async () => {
+		const [{ pem }] = await createFakeKms('EC_SIGN_P384_SHA384').getPublicKey({
+			name: versionName,
+		});
+		const der = derFromPem(pem);
+		der[22] = 1; // a non-zero count of unused bits in the BIT STRING
+
+		expect(() => secp384r1PublicKeyFromDER(der)).toThrow('Unexpected ASN.1 structure');
+	});
 });
 
 describe.each([
-	['EC_SIGN_SECP256K1_SHA256', 'Secp256k1', Secp256k1PublicKey, secp256k1],
-	['EC_SIGN_P256_SHA256', 'Secp256r1', Secp256r1PublicKey, p256],
-] as const)('GcpKmsSigner with an %s key', (algorithm, scheme, PublicKeyClass, curve) => {
+	['EC_SIGN_SECP256K1_SHA256', 'Secp256k1', Secp256k1PublicKey, secp256k1, 64],
+	['EC_SIGN_P256_SHA256', 'Secp256r1', Secp256r1PublicKey, p256, 64],
+	['EC_SIGN_P384_SHA384', 'Secp384r1', Secp384r1PublicKey, p384, 96],
+] as const)('GcpKmsSigner with an %s key', (algorithm, scheme, PublicKeyClass, curve, size) => {
 	it('loads the PEM public key with a single request', async () => {
 		const kms = useFakeKms(algorithm);
 		const signer = await GcpKmsSigner.fromVersionName(versionName);
@@ -279,6 +312,11 @@ describe.each([
 		expect(kms.getPublicKey.mock.calls).toEqual([[{ name: versionName }]]);
 		expect(signer.getKeyScheme()).toBe(scheme);
 		expect(signer.getPublicKey()).toBeInstanceOf(PublicKeyClass);
+
+		const [{ pem }] = await kms.getPublicKey.mock.results[0].value;
+		const jwk = createPublicKey(pem).export({ format: 'jwk' });
+		const point = curve.Point.fromBytes(signer.getPublicKey().toRawBytes());
+		expect(point.toAffine()).toEqual({ x: coordinate(jwk.x!), y: coordinate(jwk.y!) });
 	});
 
 	it('signs transactions and personal messages that verify', async () => {
@@ -304,7 +342,7 @@ describe.each([
 
 		for (let i = 0; i < 16; i++) {
 			const signature = await signer.sign(new Uint8Array([i]));
-			expect(signature.length).toBe(64);
+			expect(signature.length).toBe(size);
 			expect(curve.Signature.fromBytes(signature, 'compact').hasHighS()).toBe(false);
 		}
 	});

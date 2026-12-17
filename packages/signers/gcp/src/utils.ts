@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { fromBase64 } from '@mysten/sui/utils';
-import { p256 as secp256r1 } from '@noble/curves/nist.js';
+import { p256 as secp256r1, p384 as secp384r1 } from '@noble/curves/nist.js';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { ASN1Construction, ASN1TagClass, ASN1UniversalType, DERElement } from 'asn1-ts';
 
@@ -55,6 +55,31 @@ export function publicKeyFromDER(derBytes: Uint8Array) {
 	}
 
 	return compressPublicKeyClamped(publicKeyElement.bitString);
+}
+
+/** The object identifier of the P-384 curve, used in its SubjectPublicKeyInfo. */
+const SECP384R1_OID = '1.3.132.0.34';
+
+/**
+ * Extracts the compressed public key from a P-384 SubjectPublicKeyInfo
+ * ([RFC 5480](https://datatracker.ietf.org/doc/html/rfc5480)).
+ */
+export function secp384r1PublicKeyFromDER(derBytes: Uint8Array) {
+	const derElement = new DERElement();
+	derElement.fromBytes(derBytes);
+
+	const [algorithm, publicKey] = derElement.components;
+	if (algorithm?.components[1]?.objectIdentifier.toString() !== SECP384R1_OID) {
+		throw new Error('Public key is not a P-384 key');
+	}
+
+	// The first byte of a BIT STRING's content counts the unused bits of its last byte.
+	const bitString = publicKey?.value;
+	if (publicKey?.tagNumber !== ASN1UniversalType.bitString || bitString?.[0] !== 0) {
+		throw new Error('Unexpected ASN.1 structure');
+	}
+
+	return secp384r1.Point.fromBytes(bitString.slice(1)).toBytes(true);
 }
 
 /** Decodes the DER bytes of a PEM public key, as Cloud KMS returns in `pem`. */
@@ -118,6 +143,14 @@ export function getConcatenatedSignature(signature: Uint8Array, keyScheme: strin
 			const sig = new secp256r1.Signature(BigInt(r), BigInt(s));
 			const normalized = sig.hasHighS()
 				? new secp256r1.Signature(sig.r, secp256r1.Point.Fn.neg(sig.s))
+				: sig;
+
+			return normalized.toBytes('compact') as Uint8Array<ArrayBuffer>;
+		}
+		case 'Secp384r1': {
+			const sig = new secp384r1.Signature(BigInt(r), BigInt(s));
+			const normalized = sig.hasHighS()
+				? new secp384r1.Signature(sig.r, secp384r1.Point.Fn.neg(sig.s))
 				: sig;
 
 			return normalized.toBytes('compact') as Uint8Array<ArrayBuffer>;

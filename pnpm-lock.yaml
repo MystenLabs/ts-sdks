@@ -1055,7 +1055,7 @@ importers:
         specifier: ^6.0.0
         version: 6.0.0
       '@mysten/sui':
-        specifier: workspace:^3.0.0
+        specifier: workspace:^3.2.0
         version: link:../../sui
       '@noble/curves':
         specifier: ^2.3.0

@@ -7,7 +7,13 @@ import { vi } from 'vitest';
 import type { Mock } from 'vitest';
 
 export type FakeAlgorithm =
-	'EC_SIGN_SECP256K1_SHA256' | 'EC_SIGN_P256_SHA256' | 'PQ_SIGN_ML_DSA_65';
+	'EC_SIGN_SECP256K1_SHA256' | 'EC_SIGN_P256_SHA256' | 'EC_SIGN_P384_SHA384' | 'PQ_SIGN_ML_DSA_65';
+
+const EC_ALGORITHMS = {
+	EC_SIGN_SECP256K1_SHA256: { namedCurve: 'secp256k1', hash: 'sha256' },
+	EC_SIGN_P256_SHA256: { namedCurve: 'prime256v1', hash: 'sha256' },
+	EC_SIGN_P384_SHA384: { namedCurve: 'secp384r1', hash: 'sha384' },
+};
 
 /** Node added ML-DSA to `node:crypto` in 24.7; the package supports older versions. */
 export const nodeHasMlDsa = (() => {
@@ -37,16 +43,14 @@ export interface FakeKms {
  * A stand-in for Cloud KMS that behaves like the live service, signing with Node's OpenSSL so
  * the SDK's own crypto never checks itself:
  * - getPublicKey without a format returns the SubjectPublicKeyInfo as `pem`, for ML-DSA keys too.
- * - asymmetricSign signs `data`: ECDSA over its SHA-256 with a DER signature, pure ML-DSA
- *   with an empty context and a raw FIPS 204 signature.
+ * - asymmetricSign signs `data`: ECDSA over its SHA-256 (SHA-384 for P-384) with a DER
+ *   signature, pure ML-DSA with an empty context and a raw FIPS 204 signature.
  */
 export function createFakeKms(algorithm: FakeAlgorithm): FakeKms {
-	const isPq = algorithm === 'PQ_SIGN_ML_DSA_65';
-	const { publicKey, privateKey } = isPq
-		? generateKeyPairSync('ml-dsa-65')
-		: generateKeyPairSync('ec', {
-				namedCurve: algorithm === 'EC_SIGN_SECP256K1_SHA256' ? 'secp256k1' : 'prime256v1',
-			});
+	const ec = algorithm === 'PQ_SIGN_ML_DSA_65' ? null : EC_ALGORITHMS[algorithm];
+	const { publicKey, privateKey } = ec
+		? generateKeyPairSync('ec', { namedCurve: ec.namedCurve })
+		: generateKeyPairSync('ml-dsa-65');
 
 	const getPublicKey: FakeKms['getPublicKey'] = vi.fn(async () => [
 		{ algorithm, pem: publicKey.export({ format: 'pem', type: 'spki' }) as string },
@@ -55,9 +59,9 @@ export function createFakeKms(algorithm: FakeAlgorithm): FakeKms {
 	const asymmetricSign: FakeKms['asymmetricSign'] = vi.fn(
 		async ({ data }: { name: string; data?: Uint8Array }): Promise<[{ signature: Buffer }]> => {
 			if (!data) throw new Error('INVALID_ARGUMENT: data is required');
-			const signature = isPq
-				? sign(null, data, privateKey)
-				: sign('sha256', data, { key: privateKey, dsaEncoding: 'der' });
+			const signature = ec
+				? sign(ec.hash, data, { key: privateKey, dsaEncoding: 'der' })
+				: sign(null, data, privateKey);
 			return [{ signature }];
 		},
 	);
@@ -66,7 +70,7 @@ export function createFakeKms(algorithm: FakeAlgorithm): FakeKms {
 		client: { getPublicKey, asymmetricSign, cryptoKeyVersionPath: vi.fn() },
 		getPublicKey,
 		asymmetricSign,
-		rawPublicKey: () => (isPq ? rawMlDsaPublicKey(publicKey) : undefined),
+		rawPublicKey: () => (ec ? undefined : rawMlDsaPublicKey(publicKey)),
 	};
 }
 
