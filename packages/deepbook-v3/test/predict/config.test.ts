@@ -148,8 +148,19 @@ test('ETH underlying is underlying 2 with its own oracle objects', () => {
 	expect(Object.isFrozen(TESTNET_CONFIG.underlyings)).toBe(true);
 });
 
-test('Mainnet lists only BTC until ETH is registered there', () => {
-	expect(Object.keys(MAINNET_CONFIG.underlyings)).toEqual(['BTC']);
+test('Mainnet lists BTC and ETH, each with its own oracle objects', () => {
+	const { BTC: btc, ETH: eth } = MAINNET_CONFIG.underlyings;
+	expect(Object.keys(MAINNET_CONFIG.underlyings)).toEqual(['BTC', 'ETH']);
+	expect(eth.symbol).toBe('ETH');
+	expect(eth.propbookUnderlyingId).toBe(2);
+	expect(eth.pythFeed).toMatch(ID_RE);
+	expect(eth.blockScholesValueStore).toMatch(ID_RE);
+	expect(eth.blockScholesSviStore).toMatch(ID_RE);
+	// Each underlying prices off its own feed and stores.
+	expect(new Set([btc.pythFeed, eth.pythFeed]).size).toBe(2);
+	expect(new Set([btc.blockScholesValueStore, eth.blockScholesValueStore]).size).toBe(2);
+	expect(new Set([btc.blockScholesSviStore, eth.blockScholesSviStore]).size).toBe(2);
+	expect(Object.isFrozen(MAINNET_CONFIG.underlyings)).toBe(true);
 });
 
 test('getConfig returns the testnet config', () => {

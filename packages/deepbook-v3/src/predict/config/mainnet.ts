@@ -43,6 +43,20 @@ export const MAINNET_CONFIG: PredictConfig = Object.freeze({
 	quoteCoinType: MAINNET_PREDICT.quoteCoinType,
 	coinTypes: MAINNET_PREDICT.coinTypes,
 	units: MAINNET_PREDICT.units,
-	underlyings: MAINNET_PREDICT.underlyings,
+	underlyings: Object.freeze({
+		...MAINNET_PREDICT.underlyings,
+		// ETH was registered after the initial deployment, so it is in no deployment record, as on
+		// Testnet. Propbook underlying 2 reads Pyth Lazer feed 2 and Block Scholes base asset ETH.
+		// The Pyth feed was created on 2026-12-16 (tx HGVYxUmuRxj7KtiDFyCs1WGx43XAGErdMCX1oHiaMxw5).
+		// The V6 cutover multisig (tx 3KubE1adTMENb6wfxYoFzhkDYMhuZdmWCAfRH25ybiEo, executed
+		// 2026-12-17) created both Block Scholes stores and registered them for underlying 2.
+		ETH: Object.freeze({
+			symbol: 'ETH',
+			propbookUnderlyingId: 2,
+			pythFeed: '0xc7a81b672cba9df709fbe57f12215f7c93f5eb64acca69e6110f6073322494f4',
+			blockScholesValueStore: '0x31ddc99c33db26548c6b22ef89986999e8b91fcfcebfc80d76332c58e6e03772',
+			blockScholesSviStore: '0x99aebe601d4e2806567d5e938916e328689751a118a6a50590f0f7a2bc14648a',
+		}),
+	}),
 	oracle: MAINNET_PREDICT.oracle,
 });

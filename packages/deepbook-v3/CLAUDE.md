@@ -293,10 +293,14 @@ pnpm --filter @mysten/deepbook-v3 sync-deployment
 
 ### Predict underlyings
 
-- Testnet lists BTC (Propbook underlying 1) and ETH (2). The deployment record only carries the
+- Both networks list BTC (Propbook underlying 1) and ETH (2). The deployment record only carries the
   underlyings registered at deploy time (deepbookv3's deploy tooling validates BTC alone), so ETH is
-  pinned in `src/predict/config/testnet.ts` next to the record's entries, like the order desk ids.
-  Add a later underlying the same way, with its Pyth feed and Block Scholes store ids.
+  pinned in `src/predict/config/testnet.ts` and `src/predict/config/mainnet.ts` next to the record's
+  entries, like the order desk ids. Add a later underlying the same way, with its Pyth feed and
+  Block Scholes store ids.
+- The app shows one asset per entry in `underlyings`, so a release that lists an underlying on a
+  network makes it visible there once the app takes that release. List one only when its markets are
+  live on that network.
 - Underlyings share expiries, so an expiry alone does not name a market. `read.markets()` reports
   each market's `underlying` (config symbol, or null when the config lacks it) and
   `propbookUnderlyingId`, read with `expiry_market::propbook_underlying_id` as the last command of
@@ -547,3 +551,4 @@ Track significant updates to this file:
   per-underlying incentive read, schedule read and decoder (DBU-1351)
 - **2026-12**: Mainnet on Version 6: Predict v6, `deepbook_predict_orders` v3 and Sessions v5 ids,
   Mainnet pins 6 / 3 (DBU-1356)
+- **2026-12**: ETH as a second Mainnet underlying (DBU-1329)
