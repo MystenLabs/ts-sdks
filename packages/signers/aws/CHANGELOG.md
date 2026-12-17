@@ -1,5 +1,12 @@
 # @mysten/aws-kms-signer
 
+## 0.5.0
+
+### Minor Changes
+
+- d210e71: Support ML-DSA-65 (`ML_DSA_65`) and P-384 (`ECC_NIST_P384`) keys in `AwsKmsSigner`.
+  Requires `@mysten/sui` 3.2.0 or later.
+
 ## 0.4.6
 
 ## 0.4.5
