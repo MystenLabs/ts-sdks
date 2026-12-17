@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { p256 as secp256r1, p384 as secp384r1 } from '@noble/curves/nist.js';
+import type { ECDSA } from '@noble/curves/abstract/weierstrass.js';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { ASN1Construction, ASN1TagClass, ASN1UniversalType, DERElement } from 'asn1-ts';
 
@@ -130,9 +131,21 @@ export function publicKeyFromDER(derBytes: Uint8Array) {
 	return compressPublicKeyClamped(publicKeyElement.bitString);
 }
 
+/** The curve of each ECDSA scheme, whose signatures KMS returns DER-encoded. */
+const ECDSA_CURVES: Record<string, ECDSA> = {
+	Secp256k1: secp256k1,
+	Secp256r1: secp256r1,
+	Secp384r1: secp384r1,
+};
+
 export function getConcatenatedSignature(signature: Uint8Array, keyScheme: string) {
 	if (!signature || signature.length === 0) {
 		throw new Error('Invalid signature');
+	}
+
+	const curve = ECDSA_CURVES[keyScheme];
+	if (!curve) {
+		throw new Error('Unsupported key scheme');
 	}
 
 	// Initialize a DERElement to parse the DER-encoded signature
@@ -141,34 +154,11 @@ export function getConcatenatedSignature(signature: Uint8Array, keyScheme: strin
 
 	const [r, s] = derElement.toJSON() as [string, string];
 
-	switch (keyScheme) {
-		case 'Secp256k1': {
-			const sig = new secp256k1.Signature(BigInt(r), BigInt(s));
-			const normalized = sig.hasHighS()
-				? new secp256k1.Signature(sig.r, secp256k1.Point.Fn.neg(sig.s))
-				: sig;
+	// Sui requires low-S signatures, and KMS doesn't normalize them.
+	const sig = new curve.Signature(BigInt(r), BigInt(s));
+	const normalized = sig.hasHighS() ? new curve.Signature(sig.r, curve.Point.Fn.neg(sig.s)) : sig;
 
-			return normalized.toBytes('compact') as Uint8Array<ArrayBuffer>;
-		}
-		case 'Secp256r1': {
-			const sig = new secp256r1.Signature(BigInt(r), BigInt(s));
-			const normalized = sig.hasHighS()
-				? new secp256r1.Signature(sig.r, secp256r1.Point.Fn.neg(sig.s))
-				: sig;
-
-			return normalized.toBytes('compact') as Uint8Array<ArrayBuffer>;
-		}
-		case 'Secp384r1': {
-			const sig = new secp384r1.Signature(BigInt(r), BigInt(s));
-			const normalized = sig.hasHighS()
-				? new secp384r1.Signature(sig.r, secp384r1.Point.Fn.neg(sig.s))
-				: sig;
-
-			return normalized.toBytes('compact') as Uint8Array<ArrayBuffer>;
-		}
-		default:
-			throw new Error('Unsupported key scheme');
-	}
+	return normalized.toBytes('compact') as Uint8Array<ArrayBuffer>;
 }
 
 /**
