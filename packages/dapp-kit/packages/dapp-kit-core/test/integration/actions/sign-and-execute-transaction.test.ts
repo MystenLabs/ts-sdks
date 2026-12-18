@@ -58,6 +58,7 @@ describe('[Integration] signAndExecuteTransaction action', () => {
 				},
 			],
 			slushWalletConfig: null,
+			podsWalletConfig: null,
 		});
 		return dAppKit.stores.$wallets.get();
 	}

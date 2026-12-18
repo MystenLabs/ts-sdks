@@ -28,6 +28,26 @@ export type SlushWalletConfig = {
 	metadataApiUrl?: string;
 };
 
+export type PodsWalletConfig = {
+	/**
+	 * The name of your application, shown to the pod's signers in Sui Pods.
+	 * @default The value of the `<meta name="application-name">` tag, or `document.title` if the meta tag is not populated.
+	 */
+	appName?: string;
+
+	/**
+	 * The origin of the Sui Pods app.
+	 * @default https://app.suipods.io
+	 */
+	origin?: string;
+
+	/**
+	 * The base URL of the Sui Pods API, polled for the result of a proposal.
+	 * @default https://api.suipods.io
+	 */
+	apiUrl?: string;
+};
+
 export type CreateDAppKitOptions<
 	TNetworks extends Networks,
 	Client extends DAppKitCompatibleClient,
@@ -69,6 +89,12 @@ export type CreateDAppKitOptions<
 	 * Configuration options for the Slush web wallet. Set to `null` to disable the wallet entirely.
 	 */
 	slushWalletConfig?: SlushWalletConfig | null;
+
+	/**
+	 * Configuration options for the Sui Pods wallet, which connects the app to a multisig pod. Set to
+	 * `null` to disable the wallet entirely.
+	 */
+	podsWalletConfig?: PodsWalletConfig | null;
 
 	/**
 	 * Enables a "burner" wallet when set to `true`. This setting is intended for development and testing only.

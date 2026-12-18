@@ -7,7 +7,7 @@ import type { StoreValue } from 'nanostores';
 import { atom, computed, map } from 'nanostores';
 import { getChain } from '../utils/networks.js';
 import type { Networks } from '../utils/networks.js';
-import { requiredWalletFeatures, signingFeatures } from '../utils/wallets.js';
+import { requiredWalletFeatures, transactingFeatures } from '../utils/wallets.js';
 import type { DAppKitCompatibleClient } from './types.js';
 
 type InternalWalletConnection =
@@ -64,11 +64,11 @@ export function createStores<
 					wallet.features.includes(featureName),
 				);
 
-				const canSignTransactions = signingFeatures.some((featureName) =>
+				const canTransact = transactingFeatures.some((featureName) =>
 					wallet.features.includes(featureName),
 				);
 
-				return areChainsCompatible && hasRequiredFeatures && canSignTransactions;
+				return areChainsCompatible && hasRequiredFeatures && canTransact;
 			});
 		},
 	);

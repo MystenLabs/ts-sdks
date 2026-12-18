@@ -68,6 +68,7 @@
 		"@floating-ui/dom": "^1.8.0",
 		"@lit-labs/scoped-registry-mixin": "^1.0.4",
 		"@lit/task": "^1.0.3",
+		"@mysten/pods-wallet": "workspace:^",
 		"@mysten/slush-wallet": "workspace:^",
 		"@mysten/utils": "workspace:^",
 		"@mysten/wallet-standard": "workspace:^",
