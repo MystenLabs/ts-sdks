@@ -35,7 +35,7 @@ export const mainPackage: Config = {
 			packageIdV1: '0xdd0a4a34152a80d7841710e916a407b2a62961eee5b2188dcfdaa24194f66286',
 		},
 		bbb: {
-			packageId: '0xed799c2fb6fc64bedc7df4fddb272af8718b2fe53a20b7c60ea927ad36b5b6ae',
+			packageId: '0x96691c7746fb3a7baa6f18a9332dc97f465b99b0f0c7abe3986283056c9c9abf',
 			vault: '0x869f5100c0ecc0b35c7edad87ba3d488fd291bdba4a7aae84b70d188f440f393',
 		},
 		pyth: {
