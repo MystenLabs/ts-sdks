@@ -10,6 +10,7 @@
 		"CHANGELOG.md",
 		"LICENSE",
 		"README.md",
+		"aliases",
 		"bcs",
 		"builder",
 		"client",
@@ -34,6 +35,11 @@
 	},
 	"type": "module",
 	"exports": {
+		"./aliases": {
+			"types": "./dist/aliases/index.d.mts",
+			"import": "./dist/aliases/index.mjs",
+			"default": "./dist/aliases/index.mjs"
+		},
 		"./bcs": {
 			"types": "./dist/bcs/index.d.mts",
 			"import": "./dist/bcs/index.mjs",

@@ -26,9 +26,8 @@ import { SuiStreamError } from './stream/errors.js';
 import { validateStreamFilter } from './stream/filter.js';
 import { createLedgerStream } from './stream/run.js';
 import { ObjectError } from './errors.js';
+import { SUI_ADDRESS_ALIAS_STATE_OBJECT_ID } from '../utils/constants.js';
 
-/** The shared `0x2::address_alias::AddressAliasState`, the parent of every alias set. */
-const ADDRESS_ALIAS_STATE_ID = '0xa';
 const ADDRESS_ALIAS_KEY_TYPE = '0x2::address_alias::AliasKey';
 
 /** `0x2::address_alias::AddressAliases`: its ID and a `VecSet<address>`. */
@@ -278,7 +277,7 @@ export abstract class CoreClient extends BaseClient implements SuiClientTypes.Tr
 	): Promise<SuiClientTypes.GetAddressAliasesResponse> {
 		const address = normalizeSuiAddress(options.address);
 		const objectId = deriveObjectID(
-			ADDRESS_ALIAS_STATE_ID,
+			SUI_ADDRESS_ALIAS_STATE_OBJECT_ID,
 			ADDRESS_ALIAS_KEY_TYPE,
 			bcs.Address.serialize(address).toBytes(),
 		);

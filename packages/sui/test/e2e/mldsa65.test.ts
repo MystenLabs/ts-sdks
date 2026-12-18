@@ -3,6 +3,7 @@
 
 import { beforeAll, describe, expect, it } from 'vitest';
 
+import { AccountSigner } from '../../src/cryptography/index.js';
 import { Ed25519Keypair } from '../../src/keypairs/ed25519/index.js';
 import { MLDSA65Keypair } from '../../src/keypairs/mldsa65/index.js';
 import { MultiSigPublicKey, MultiSigSigner } from '../../src/multisig/index.js';
@@ -193,5 +194,13 @@ describe('ML-DSA-65', () => {
 		await execute(bytes, authorized.signature);
 		const { object } = await client.core.getObject({ objectId });
 		expect(object.owner.AddressOwner).toBe(DEFAULT_RECIPIENT);
+
+		// Wrapped in an AccountSigner, the alias sends from the account without setting a sender.
+		const accountSigner = new AccountSigner(hybrid, { address: account });
+		const pay = new Transaction();
+		pay.transferObjects([pay.splitCoins(pay.gas, [1])], DEFAULT_RECIPIENT);
+		const paid = await accountSigner.signAndExecuteTransaction({ transaction: pay, client });
+		expect(paid.Transaction?.effects.status.success).toBe(true);
+		expect(paid.Transaction?.transaction.sender).toBe(account);
 	});
 });
