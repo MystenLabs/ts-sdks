@@ -4,7 +4,7 @@ edition = "2024.beta"
 
 [dependencies]
 # Match the sui-tools image used by the allowance tests.
-Sui = { git = "https://github.com/MystenLabs/sui.git", subdir = "crates/sui-framework/packages/sui-framework", rev = "681aca4f69868d4eeca02221ced361b8288211e6" }
+Sui = { git = "https://github.com/MystenLabs/sui.git", subdir = "crates/sui-framework/packages/sui-framework", rev = "bc3281aa0eec3d0b0bffeccf3ad9d1163983bbb9" }
 
 [addresses]
 allowance_test = "0x0"

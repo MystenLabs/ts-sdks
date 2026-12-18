@@ -4,8 +4,8 @@
 module test_data::boars;
 
 use std::string::{utf8, String};
-use sui::display;
 use sui::package;
+use sui::transfer_policy;
 use sui::url::{Self, Url};
 
 /// For when a witness type passed is not an OTW.
@@ -36,60 +36,23 @@ public struct SharedPublisher has key {
     publisher: package::Publisher,
 }
 
-/// Shared Display object created during init
-public struct SharedDisplay has key {
-    id: UID,
-    display: display::Display<Boar>,
-}
-
 fun init(otw: BOARS, ctx: &mut TxContext) {
     assert!(sui::types::is_one_time_witness(&otw), ENotOneTimeWitness);
 
     let pub = package::claim(otw, ctx);
-    let mut display = display::new<Boar>(&pub, ctx);
 
-    display::add_multiple(
-        &mut display,
-        vector[
-            utf8(b"name"),
-            utf8(b"description"),
-            utf8(b"img_url"),
-            utf8(b"creator"),
-            utf8(b"price"),
-            utf8(b"project_url"),
-            utf8(b"age"),
-            utf8(b"buyer"),
-            utf8(b"full_url"),
-            utf8(b"escape_syntax"),
-            utf8(b"id"),
-            utf8(b"bad_name"),
-        ],
-        vector[
-            utf8(b"{name}"),
-            utf8(b"Unique Boar from the Boars collection with {name} and {id}"),
-            utf8(b"https://get-a-boar.com/{img_url}"),
-            utf8(b"{creator}"),
-            utf8(b"{price}"),
-            utf8(b"https://get-a-boar.com/"),
-            utf8(b"{metadata.age}"),
-            utf8(b"{buyer}"),
-            utf8(b"{full_url}"),
-            utf8(b"\\{name\\}"),
-            utf8(b"{idd}"),
-            utf8(b"{namee}"),
-        ],
-    );
+    // Display V1 can no longer be created, so no Display is set up here. Creating a
+    // TransferPolicy instead keeps one framework-typed event
+    // (`0x2::transfer_policy::TransferPolicyCreated<Boar>`) emitted by this initializer,
+    // where `display::update_version` used to emit one. The event query tests rely on it.
+    let (policy, cap) = transfer_policy::new<Boar>(&pub, ctx);
+    transfer::public_share_object(policy);
+    transfer::public_transfer(cap, ctx.sender());
 
-    display::update_version(&mut display);
-
-    // Share Publisher and Display so tests can use them
+    // Share the Publisher so tests can use it
     transfer::share_object(SharedPublisher {
         id: object::new(ctx),
         publisher: pub,
-    });
-    transfer::share_object(SharedDisplay {
-        id: object::new(ctx),
-        display,
     });
 }
 

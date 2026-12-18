@@ -870,12 +870,12 @@ describe('Core API - Queries', () => {
 				expect(byType.every((event) => event.eventType.startsWith(`${packageId}::`))).toBe(true);
 
 				// Emitting modules also cover events of other packages' types, such as the
-				// `0x2::display` events emitted by the package's initializers on publish
+				// `0x2::transfer_policy` events emitted by the package's initializers on publish
 				expect(byModule).toEqual(expect.arrayContaining(byType));
 				expect(
 					byModule.some((event) =>
 						event.eventType.startsWith(
-							'0x0000000000000000000000000000000000000000000000000000000000000002::display::',
+							'0x0000000000000000000000000000000000000000000000000000000000000002::transfer_policy::',
 						),
 					),
 				).toBe(true);
