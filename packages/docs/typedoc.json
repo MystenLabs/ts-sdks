@@ -8,6 +8,7 @@
 		"../enoki-connect",
 		"../kiosk",
 		"../payment-kit",
+		"../pods-wallet",
 		"../seal",
 		"../signers",
 		"../slush-wallet",

@@ -42,6 +42,7 @@ describe('[Integration] connectWallet action', () => {
 				},
 			],
 			slushWalletConfig: null,
+			podsWalletConfig: null,
 		});
 		uiWallets = dAppKit.stores.$wallets.get();
 	});

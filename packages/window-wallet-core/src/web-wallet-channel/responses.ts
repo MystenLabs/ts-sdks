@@ -25,6 +25,14 @@ export const ResponseData = v.variant('type', [
 		bytes: v.string(),
 		signature: v.string(),
 	}),
+	// A wallet that needs others to approve a transaction (a multisig) answers a
+	// `sign-and-execute-transaction` request with this once the transaction is
+	// proposed. The transaction runs later; the dApp follows it at `statusUrl`.
+	v.object({
+		type: v.literal('sign-and-execute-transaction-proposed'),
+		digest: v.string(),
+		statusUrl: v.pipe(v.string(), v.url('`statusUrl` must be a valid URL')),
+	}),
 ]);
 export type ResponseDataType = v.InferOutput<typeof ResponseData>;
 
