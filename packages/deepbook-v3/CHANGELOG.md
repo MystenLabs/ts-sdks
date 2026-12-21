@@ -1,5 +1,12 @@
 # @mysten/deepbook-v3
 
+## 3.5.0
+
+### Minor Changes
+
+- b4e07be: Add ETH to the Mainnet Predict config as `underlyings.ETH` (Propbook underlying 2, Pyth
+  Lazer feed 2, Block Scholes base asset ETH), next to BTC, as on Testnet.
+
 ## 3.4.0
 
 ### Minor Changes
