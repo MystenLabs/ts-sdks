@@ -32,4 +32,4 @@ jobs:
       # @types/semver — needed transitively via ledgerjs-hw-app-sui for tsc
       # --noEmit; semver itself is a runtime dep already, only types are
       # build-time-only.
-      tools: 'tsdown@0.22.14 typescript@7.0.2 @types/node@26.2.0 @types/semver@7.8.0'
+      extra_tools: '@types/semver@7.8.0'

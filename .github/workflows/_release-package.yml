@@ -25,6 +25,10 @@ on:
         description: 'Space-separated npm specs for the sandboxed build tools dir (minimal install only). Empty = skip.'
         type: string
         default: 'tsdown@0.22.14 typescript@7.0.2 @types/node@26.2.0'
+      extra_tools:
+        description: 'Space-separated npm specs installed alongside `tools`, e.g. type packages a build needs.'
+        type: string
+        default: ''
       build_command:
         description: 'Override the default `pnpm --filter <package> run build`'
         type: string
@@ -85,7 +89,7 @@ jobs:
       - name: Install tools (sandboxed, minimal install only)
         if: inputs.full_install != 'true' && inputs.tools != ''
         env:
-          TOOLS: ${{ inputs.tools }}
+          TOOLS: ${{ inputs.tools }} ${{ inputs.extra_tools }}
         run: |
           set -euo pipefail
           tools_dir="$RUNNER_TEMP/release-tools"

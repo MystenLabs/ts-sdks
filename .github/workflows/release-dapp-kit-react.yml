@@ -29,4 +29,4 @@ jobs:
       dir: 'packages/dapp-kit/packages/dapp-kit-react'
       dry_run: ${{ inputs.dry_run || 'false' }}
       ref: ${{ inputs.ref }}
-      tools: 'tsdown@0.22.14 typescript@7.0.2 @types/node@26.2.0 @types/react@19.2.18'
+      extra_tools: '@types/react@19.2.18'
