@@ -24,7 +24,7 @@ on:
       tools:
         description: 'Space-separated npm specs for the sandboxed build tools dir (minimal install only). Empty = skip.'
         type: string
-        default: 'tsdown@0.20.0-beta.1 typescript@5.9.3 @types/node@25.0.8'
+        default: 'tsdown@0.22.14 typescript@7.0.2 @types/node@26.2.0'
       build_command:
         description: 'Override the default `pnpm --filter <package> run build`'
         type: string
