@@ -25,9 +25,20 @@ permissions:
 jobs:
   orchestrate:
     # workflow_dispatch lets a user pick any branch; refuse anything but main.
+    # workflow_run always reports github.ref as main, and its `branches` filter
+    # matches a fork PR whose branch is named main, so only trust CI runs from
+    # pushes to this repo's main.
     if: |
       github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+      (
+        github.event_name == 'workflow_dispatch' ||
+        (
+          github.event.workflow_run.conclusion == 'success' &&
+          github.event.workflow_run.event == 'push' &&
+          github.event.workflow_run.head_branch == 'main' &&
+          github.event.workflow_run.head_repository.full_name == github.repository
+        )
+      )
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
