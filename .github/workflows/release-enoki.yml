@@ -30,4 +30,4 @@ jobs:
       dry_run: ${{ inputs.dry_run || 'false' }}
       ref: ${{ inputs.ref }}
       # enoki imports React types — needs @types/react for dts emit
-      tools: 'tsdown@0.20.0-beta.1 typescript@5.9.3 @types/node@25.0.8 @types/react@19.2.8'
+      extra_tools: '@types/react@19.2.18'

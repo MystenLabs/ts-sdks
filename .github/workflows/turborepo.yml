@@ -50,6 +50,8 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Manypkg Check
         run: pnpm manypkg check
+      - name: Check release tool pins
+        run: node .github/scripts/check-release-tool-pins.mjs
       - name: Turbo Cache
         id: turbo-cache
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # pin@v4.2.0
