@@ -1,5 +1,21 @@
 # @mysten/sui.js
 
+## 3.2.1
+
+### Patch Changes
+
+- 060f2ad: `isValidSignature`, `isValidPersonalMessageSignature` and `isValidTransactionSignature`
+  now return `false` for a signature that parses and makes offline verification throw, such as an
+  Ed25519 signature that is one byte short or a multisig whose bitmap selects a member that does not
+  exist. `verifySignature`, `verifyPersonalMessageSignature` and `verifyTransactionSignature` report
+  the same signatures as invalid. A zkLogin signature verified offline still throws, and so does an
+  argument of the wrong type, such as a base64 string passed as the transaction bytes.
+- 060f2ad: `Ed25519Keypair`, `Secp256k1Keypair`, `Secp256r1Keypair`, `Secp384r1Keypair` and
+  `MLDSA65Keypair` now hold their key in a `#private` field, so `JSON.stringify`, `structuredClone`
+  and `util.inspect` no longer include the secret key. A method called on a keypair through a
+  `Proxy`, such as a Vue `reactive` object, now throws: keep the keypair outside the proxy, for
+  example with Vue's `markRaw` or `shallowRef`.
+
 ## 3.2.0
 
 ### Minor Changes

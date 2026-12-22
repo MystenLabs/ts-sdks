@@ -1,5 +1,7 @@
 # @mysten/codegen
 
+## 0.12.32
+
 ## 0.12.31
 
 ### Patch Changes

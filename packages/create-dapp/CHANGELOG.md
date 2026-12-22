@@ -1,5 +1,7 @@
 # @mysten/create-dapp
 
+## 0.7.54
+
 ## 0.7.53
 
 ### Patch Changes

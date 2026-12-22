@@ -1,5 +1,7 @@
 # @mysten/mvr-static
 
+## 0.4.46
+
 ## 0.4.45
 
 ### Patch Changes
