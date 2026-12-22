@@ -6,10 +6,12 @@ import { bech32 } from '@scure/base';
 import { describe, expect, it } from 'vitest';
 
 import { bcs } from '../../../src/bcs/index.js';
+import type { ClientWithCoreApi } from '../../../src/client/core.js';
 import {
 	decodeSuiPrivateKey,
 	encodeSuiPrivateKey,
 	parseSerializedSignature,
+	SIGNATURE_SCHEME_TO_FLAG,
 	toSerializedSignature,
 } from '../../../src/cryptography/index.js';
 import { Ed25519Keypair } from '../../../src/keypairs/ed25519/index.js';
@@ -20,6 +22,7 @@ import {
 	parsePartialSignatures,
 } from '../../../src/multisig/index.js';
 import {
+	isValidPersonalMessageSignature,
 	verifyPersonalMessageSignature,
 	verifyTransactionSignature,
 } from '../../../src/verify/index.js';
@@ -254,5 +257,78 @@ describe('Multisig with Secp384r1 members', () => {
 
 		const otherTx = new Uint8Array([4, 0x70, 0x33, 0x38, 0x35]);
 		expect(await publicKey.verifyTransaction(otherTx, signature)).toBe(false);
+	});
+
+	it('rejects a multisig with a malformed Secp384r1 member that does not sign', async () => {
+		const ed25519 = Ed25519Keypair.fromSecretKey(new Uint8Array(32).fill(1));
+		const partial = parseSerializedSignature(
+			(await ed25519.signPersonalMessage(MESSAGE)).signature,
+		);
+		if (partial.signatureScheme !== 'ED25519') {
+			throw new Error(`expected an ED25519 signature, got ${partial.signatureScheme}`);
+		}
+
+		// A 1-of-2 multisig that only the Ed25519 member signs.
+		const multisigWith = (secp384r1Member: Uint8Array) => {
+			const multisigPk = {
+				pkMap: [
+					{ pubKey: { ED25519: ed25519.getPublicKey().toRawBytes() }, weight: 1 },
+					{ pubKey: { Secp384r1: secp384r1Member }, weight: 1 },
+				],
+				threshold: 1,
+			};
+			const multisig = bcs.MultiSig.serialize({
+				sigs: [{ ED25519: partial.signature }],
+				bitmap: 1,
+				multisigPk,
+			}).toBytes();
+			return {
+				multisigPk,
+				signature: toBase64(Uint8Array.from([SIGNATURE_SCHEME_TO_FLAG.MultiSig, ...multisig])),
+			};
+		};
+		const acceptingClient = {
+			core: { verifySignature: async () => ({ valid: true }) },
+		} as unknown as ClientWithCoreApi;
+
+		const validMember = fromHex(PUBLIC_KEY);
+		const valid = multisigWith(validMember);
+		expect(await isValidPersonalMessageSignature(MESSAGE, valid.signature, { offline: true })).toBe(
+			true,
+		);
+		expect(
+			await isValidPersonalMessageSignature(MESSAGE, valid.signature, { client: acceptingClient }),
+		).toBe(true);
+
+		const malformedMembers = [
+			// x = 5 has no point on the curve. x = p is unreduced.
+			fromHex(`02${'00'.repeat(47)}05`),
+			fromHex(
+				'02fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff',
+			),
+			// A valid x coordinate under a tag that is not 0x02 or 0x03.
+			Uint8Array.from([0x00, ...validMember.slice(1)]),
+			Uint8Array.from([0x04, ...validMember.slice(1)]),
+			Uint8Array.from([0x05, ...validMember.slice(1)]),
+			new Uint8Array(49),
+		];
+		for (const member of malformedMembers) {
+			const { multisigPk, signature } = multisigWith(member);
+			const multisigPkBytes = bcs.MultiSigPublicKey.serialize(multisigPk).toBytes();
+
+			expect(() => new MultiSigPublicKey(multisigPk)).toThrow('Invalid public key input');
+			expect(() => new MultiSigPublicKey(multisigPkBytes)).toThrow('Invalid public key input');
+
+			expect(await isValidPersonalMessageSignature(MESSAGE, signature, { offline: true })).toBe(
+				false,
+			);
+			await expect(
+				verifyPersonalMessageSignature(MESSAGE, signature, { offline: true }),
+			).rejects.toThrow('Signature is not valid for the provided message');
+			// The SDK rejects the signature before it asks a node.
+			expect(
+				await isValidPersonalMessageSignature(MESSAGE, signature, { client: acceptingClient }),
+			).toBe(false);
+		}
 	});
 });

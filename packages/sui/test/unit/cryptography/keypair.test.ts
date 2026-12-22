@@ -1,16 +1,20 @@
 // Copyright (c) Mysten Labs, Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+import { inspect } from 'node:util';
+
 import { toBase64 } from '@mysten/bcs';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import { bcs } from '../../../src/bcs/index.js';
+import { decodeSuiPrivateKey } from '../../../src/cryptography/keypair.js';
 import { PublicKey } from '../../../src/cryptography/publickey.js';
 import { parseSerializedSignature } from '../../../src/cryptography/signature.js';
 import { Ed25519Keypair, Ed25519PublicKey } from '../../../src/keypairs/ed25519/index.js';
 import { MLDSA65Keypair } from '../../../src/keypairs/mldsa65/index.js';
 import { Secp256k1Keypair } from '../../../src/keypairs/secp256k1/index.js';
 import { Secp256r1Keypair } from '../../../src/keypairs/secp256r1/index.js';
+import { Secp384r1Keypair } from '../../../src/keypairs/secp384r1/index.js';
 
 describe('Keypair', () => {
 	let k1: Ed25519Keypair,
@@ -162,5 +166,29 @@ describe('Keypair', () => {
 		expect(k4.toSuiAddress()).toEqual(
 			'0xa44576e02f83a9e1bddac6fd742a77931d1689d9a61122eb3125dee425f6dd36',
 		);
+	});
+});
+
+describe('Keypair classes', () => {
+	it.each([
+		['Ed25519Keypair', Ed25519Keypair],
+		['Secp256k1Keypair', Secp256k1Keypair],
+		['Secp256r1Keypair', Secp256r1Keypair],
+		['Secp384r1Keypair', Secp384r1Keypair],
+		['MLDSA65Keypair', MLDSA65Keypair],
+	])('%s keeps the secret key out of JSON, structured clones and util.inspect', (_, Keypair) => {
+		const generated = new Keypair();
+		for (const keypair of [generated, Keypair.fromSecretKey(generated.getSecretKey())]) {
+			const secretKey = keypair.getSecretKey();
+			const secretKeyBytes = decodeSuiPrivateKey(secretKey).secretKey.join(',');
+			const inspected = inspect(keypair, { depth: null, showHidden: true, maxArrayLength: null });
+
+			expect(JSON.stringify(keypair)).toBe('{}');
+			expect(structuredClone(keypair)).toEqual({});
+			expect(inspected.replace(/\s/g, '')).not.toContain(secretKeyBytes);
+
+			expect(keypair.getSecretKey()).toEqual(secretKey);
+			expect(Keypair.fromSecretKey(secretKey).toSuiAddress()).toEqual(keypair.toSuiAddress());
+		}
 	});
 });

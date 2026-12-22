@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { fromBase64 } from '@mysten/bcs';
+import { isBytes } from '@noble/hashes/utils.js';
 
 import type { PublicKey, SignatureFlag, SignatureScheme } from '../cryptography/index.js';
 import { parseSerializedSignature, SIGNATURE_FLAG_TO_SCHEME } from '../cryptography/index.js';
@@ -181,12 +182,21 @@ async function checkSignature(
 			throw new Error('zkLogin signatures cannot be verified offline: pass a client instead.');
 		}
 		const { publicKey, serializedSignature } = parsed;
-		const valid =
-			scope === 'PersonalMessage'
-				? await publicKey.verifyPersonalMessage(bytes, serializedSignature)
-				: scope === 'TransactionData'
-					? await publicKey.verifyTransaction(bytes, serializedSignature)
-					: await publicKey.verify(bytes, serializedSignature);
+		let valid: boolean;
+		try {
+			valid =
+				scope === 'PersonalMessage'
+					? await publicKey.verifyPersonalMessage(bytes, serializedSignature)
+					: scope === 'TransactionData'
+						? await publicKey.verifyTransaction(bytes, serializedSignature)
+						: await publicKey.verify(bytes, serializedSignature);
+		} catch (error) {
+			// An error for bytes of the wrong type is the caller's mistake, not an invalid signature.
+			if (!isBytes(bytes)) throw error;
+			// The public key classes throw for some signatures that parse, such as an Ed25519 signature
+			// of the wrong length or a multisig whose bitmap selects a member that does not exist.
+			return invalid;
+		}
 		if (!valid) return invalid;
 		if (address && !publicKey.verifyAddress(address)) {
 			return { error: 'Signature is not valid for the provided address' };

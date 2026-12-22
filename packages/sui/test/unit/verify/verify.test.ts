@@ -1,7 +1,9 @@
 // Copyright (c) Mysten Labs, Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-import { toBase64 } from '@mysten/bcs';
+import { runInNewContext } from 'node:vm';
+
+import { fromBase64, toBase64 } from '@mysten/bcs';
 import { RpcError } from '@protobuf-ts/runtime-rpc';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -10,8 +12,13 @@ import type { ClientWithCoreApi } from '../../../src/client/core.js';
 import { SuiGraphQLClient } from '../../../src/graphql/index.js';
 import { GrpcCoreClient } from '../../../src/grpc/core.js';
 import type { SuiGrpcClient } from '../../../src/grpc/client.js';
-import { toSerializedSignature } from '../../../src/cryptography/index.js';
+import {
+	parseSerializedSignature,
+	SIGNATURE_SCHEME_TO_FLAG,
+	toSerializedSignature,
+} from '../../../src/cryptography/index.js';
 import { Ed25519Keypair } from '../../../src/keypairs/ed25519/index.js';
+import { Secp384r1Keypair } from '../../../src/keypairs/secp384r1/index.js';
 import { MultiSigPublicKey } from '../../../src/multisig/index.js';
 import { parseSerializedZkLoginSignature } from '../../../src/zklogin/publickey.js';
 import {
@@ -424,6 +431,179 @@ describe('offline verify helpers with trailing transaction bytes', () => {
 		expect(await isValidTransactionSignature(bytes, signature, { offline: true, address })).toBe(
 			true,
 		);
+	});
+});
+
+describe('offline verify helpers with a signature that parses and cannot be verified', () => {
+	type CompressedSignature = typeof bcs.CompressedSignature.$inferInput;
+
+	const ed25519 = new Ed25519Keypair();
+	const secp384r1 = new Secp384r1Keypair();
+	const multisigPk = {
+		pkMap: [
+			{ pubKey: { ED25519: ed25519.getPublicKey().toRawBytes() }, weight: 1 },
+			{ pubKey: { Secp384r1: secp384r1.getPublicKey().toRawBytes() }, weight: 1 },
+		],
+		threshold: 1,
+	};
+
+	function multisig(sigs: CompressedSignature[], bitmap: number) {
+		const bytes = bcs.MultiSig.serialize({ sigs, bitmap, multisigPk }).toBytes();
+		return toBase64(Uint8Array.from([SIGNATURE_SCHEME_TO_FLAG.MultiSig, ...bytes]));
+	}
+
+	async function sign(keypair: Ed25519Keypair | Secp384r1Keypair) {
+		const { signature } = await keypair.signPersonalMessage(message);
+		const parsed = parseSerializedSignature(signature);
+		if (parsed.signatureScheme !== 'ED25519' && parsed.signatureScheme !== 'Secp384r1') {
+			throw new Error(`unexpected signature scheme ${parsed.signatureScheme}`);
+		}
+		return parsed;
+	}
+
+	async function signatures() {
+		const ed25519Signature = await sign(ed25519);
+		const secp384r1Signature = await sign(secp384r1);
+		return {
+			ed25519Bytes: ed25519Signature.bytes,
+			ed25519Sig: { ED25519: ed25519Signature.signature },
+			secp384r1Sig: { Secp384r1: secp384r1Signature.signature },
+			// The 96-byte signature and 49-byte public key of Secp384r1 under the flag of another scheme.
+			underFlag: (flag: number) =>
+				toBase64(Uint8Array.from([flag, ...secp384r1Signature.bytes.slice(1)])),
+		};
+	}
+
+	type Signatures = Awaited<ReturnType<typeof signatures>>;
+
+	it('verify the multisig that the cases below change', async () => {
+		const { ed25519Sig, secp384r1Sig } = await signatures();
+		for (const signature of [
+			multisig([ed25519Sig], 0b01),
+			multisig([secp384r1Sig], 0b10),
+			multisig([ed25519Sig, secp384r1Sig], 0b11),
+		]) {
+			expect(await isValidPersonalMessageSignature(message, signature, { offline: true })).toBe(
+				true,
+			);
+		}
+	});
+
+	it.each<[string, (signatures: Signatures) => string]>([
+		[
+			'a multisig with more signatures than bitmap bits',
+			({ ed25519Sig, secp384r1Sig }) => multisig([ed25519Sig, secp384r1Sig], 0b01),
+		],
+		[
+			'a multisig with a bitmap bit beyond its members',
+			({ ed25519Sig }) => multisig([ed25519Sig], 0b100),
+		],
+		['a multisig with bitmap 2048', ({ ed25519Sig }) => multisig([ed25519Sig], 2048)],
+		[
+			'a multisig with a Secp384r1 signature for its Ed25519 member',
+			({ secp384r1Sig }) => multisig([secp384r1Sig], 0b01),
+		],
+		[
+			'a multisig with an Ed25519 signature for its Secp384r1 member',
+			({ ed25519Sig }) => multisig([ed25519Sig], 0b10),
+		],
+		['a Secp384r1 signature under the Ed25519 flag', ({ underFlag }) => underFlag(0x00)],
+		['a Secp384r1 signature under the Secp256k1 flag', ({ underFlag }) => underFlag(0x01)],
+		['a Secp384r1 signature under the Secp256r1 flag', ({ underFlag }) => underFlag(0x02)],
+		[
+			'an Ed25519 signature that is one byte short',
+			({ ed25519Bytes }) => toBase64(ed25519Bytes.slice(0, -1)),
+		],
+		[
+			'an Ed25519 signature with a trailing byte',
+			({ ed25519Bytes }) => toBase64(Uint8Array.from([...ed25519Bytes, 0])),
+		],
+	])('report %s as an invalid signature', async (_, build) => {
+		const signature = build(await signatures());
+
+		expect(await isValidSignature(message, signature)).toBe(false);
+		expect(await isValidPersonalMessageSignature(message, signature, { offline: true })).toBe(
+			false,
+		);
+		expect(await isValidTransactionSignature(transaction, signature, { offline: true })).toBe(
+			false,
+		);
+
+		await expect(verifySignature(message, signature)).rejects.toThrow(
+			'Signature is not valid for the provided data',
+		);
+		await expect(
+			verifyPersonalMessageSignature(message, signature, { offline: true }),
+		).rejects.toThrow('Signature is not valid for the provided message');
+		await expect(
+			verifyTransactionSignature(transaction, signature, { offline: true }),
+		).rejects.toThrow('Signature is not valid for the provided Transaction');
+	});
+});
+
+describe('offline verify helpers with bytes that are not a Uint8Array', () => {
+	const keypair = new Ed25519Keypair();
+
+	async function signatures() {
+		return {
+			raw: toSerializedSignature({
+				signatureScheme: 'ED25519',
+				signature: await keypair.sign(message),
+				publicKey: keypair.getPublicKey(),
+			}),
+			personalMessage: (await keypair.signPersonalMessage(message)).signature,
+			transaction: (await keypair.signTransaction(transaction)).signature,
+		};
+	}
+
+	it.each<[string, unknown]>([
+		['a base64 string', toBase64(transaction)],
+		['undefined', undefined],
+		['null', null],
+		['a number', 5],
+		['an ArrayBuffer', Uint8Array.from(transaction).buffer],
+		['a DataView', new DataView(Uint8Array.from(transaction).buffer)],
+		['an object', {}],
+	])('throw a TypeError for %s', async (_, value) => {
+		const signature = await signatures();
+		const bytes = value as Uint8Array;
+
+		await expect(isValidSignature(bytes, signature.raw)).rejects.toThrow(TypeError);
+		await expect(verifySignature(bytes, signature.raw)).rejects.toThrow(TypeError);
+		await expect(
+			isValidTransactionSignature(bytes, signature.transaction, { offline: true }),
+		).rejects.toThrow(TypeError);
+		await expect(
+			verifyTransactionSignature(bytes, signature.transaction, { offline: true }),
+		).rejects.toThrow(TypeError);
+
+		// A string is a personal message, so the personal message helpers encode it.
+		if (typeof value !== 'string') {
+			await expect(
+				isValidPersonalMessageSignature(bytes, signature.personalMessage, { offline: true }),
+			).rejects.toThrow(TypeError);
+			await expect(
+				verifyPersonalMessageSignature(bytes, signature.personalMessage, { offline: true }),
+			).rejects.toThrow(TypeError);
+		}
+	});
+
+	it('treat a Uint8Array from another realm as bytes', async () => {
+		const { personalMessage } = await signatures();
+		const foreign: Uint8Array = runInNewContext(`new Uint8Array([${[...message]}])`);
+		expect(foreign instanceof Uint8Array).toBe(false);
+
+		expect(await isValidPersonalMessageSignature(foreign, personalMessage, { offline: true })).toBe(
+			true,
+		);
+
+		const oneByteShort = toBase64(fromBase64(personalMessage).slice(0, -1));
+		expect(await isValidPersonalMessageSignature(foreign, oneByteShort, { offline: true })).toBe(
+			false,
+		);
+		await expect(
+			verifyPersonalMessageSignature(foreign, oneByteShort, { offline: true }),
+		).rejects.toThrow('Signature is not valid for the provided message');
 	});
 });
 

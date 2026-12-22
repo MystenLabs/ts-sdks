@@ -40,7 +40,7 @@ export interface MLDSA65KeypairData {
  * could be valid on Sui.
  */
 export class MLDSA65Keypair extends Keypair {
-	private keypair: MLDSA65KeypairData;
+	#keypair: MLDSA65KeypairData;
 
 	/**
 	 * Create a new ML-DSA-65 keypair instance.
@@ -51,9 +51,9 @@ export class MLDSA65Keypair extends Keypair {
 	constructor(keypair?: MLDSA65KeypairData) {
 		super();
 		if (keypair) {
-			this.keypair = keypair;
+			this.#keypair = keypair;
 		} else {
-			this.keypair = expand(randomBytes(PRIVATE_KEY_SIZE));
+			this.#keypair = expand(randomBytes(PRIVATE_KEY_SIZE));
 		}
 	}
 
@@ -110,14 +110,14 @@ export class MLDSA65Keypair extends Keypair {
 	 * The public key for this ML-DSA-65 keypair
 	 */
 	getPublicKey(): MLDSA65PublicKey {
-		return new MLDSA65PublicKey(this.keypair.publicKey);
+		return new MLDSA65PublicKey(this.#keypair.publicKey);
 	}
 
 	/**
 	 * The Bech32 secret key string for this ML-DSA-65 keypair, encoding the 32-byte seed.
 	 */
 	getSecretKey(): string {
-		return encodeSuiPrivateKey(this.keypair.seed, this.getKeyScheme());
+		return encodeSuiPrivateKey(this.#keypair.seed, this.getKeyScheme());
 	}
 
 	/**
@@ -127,7 +127,7 @@ export class MLDSA65Keypair extends Keypair {
 	 * same data twice gives two different valid signatures.
 	 */
 	async sign(data: Uint8Array) {
-		return ml_dsa65.sign(data, this.keypair.secretKey) as Uint8Array<ArrayBuffer>;
+		return ml_dsa65.sign(data, this.#keypair.secretKey) as Uint8Array<ArrayBuffer>;
 	}
 
 	/**

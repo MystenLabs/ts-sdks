@@ -28,7 +28,7 @@ export interface Secp384r1KeypairData {
  * {@link Secp384r1Keypair.fromSecretKey}.
  */
 export class Secp384r1Keypair extends Keypair {
-	private keypair: Secp384r1KeypairData;
+	#keypair: Secp384r1KeypairData;
 
 	/**
 	 * Create a new keypair instance.
@@ -39,12 +39,12 @@ export class Secp384r1Keypair extends Keypair {
 	constructor(keypair?: Secp384r1KeypairData) {
 		super();
 		if (keypair) {
-			this.keypair = keypair;
+			this.#keypair = keypair;
 		} else {
 			const secretKey: Uint8Array = secp384r1.utils.randomSecretKey();
 			const publicKey: Uint8Array = secp384r1.getPublicKey(secretKey, true);
 
-			this.keypair = { publicKey, secretKey };
+			this.#keypair = { publicKey, secretKey };
 		}
 	}
 
@@ -95,14 +95,14 @@ export class Secp384r1Keypair extends Keypair {
 	 * The public key for this keypair
 	 */
 	getPublicKey(): Secp384r1PublicKey {
-		return new Secp384r1PublicKey(this.keypair.publicKey);
+		return new Secp384r1PublicKey(this.#keypair.publicKey);
 	}
 
 	/**
 	 * The Bech32 secret key string for this Secp384r1 keypair
 	 */
 	getSecretKey(): string {
-		return encodeSuiPrivateKey(this.keypair.secretKey, this.getKeyScheme());
+		return encodeSuiPrivateKey(this.#keypair.secretKey, this.getKeyScheme());
 	}
 
 	/**
@@ -110,7 +110,7 @@ export class Secp384r1Keypair extends Keypair {
 	 * deterministic nonce and a low `s`, as 96 bytes `r || s`.
 	 */
 	async sign(data: Uint8Array) {
-		return secp384r1.sign(data, this.keypair.secretKey, {
+		return secp384r1.sign(data, this.#keypair.secretKey, {
 			lowS: true,
 		}) as Uint8Array<ArrayBuffer>;
 	}
