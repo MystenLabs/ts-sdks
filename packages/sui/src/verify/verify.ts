@@ -181,12 +181,19 @@ async function checkSignature(
 			throw new Error('zkLogin signatures cannot be verified offline: pass a client instead.');
 		}
 		const { publicKey, serializedSignature } = parsed;
-		const valid =
-			scope === 'PersonalMessage'
-				? await publicKey.verifyPersonalMessage(bytes, serializedSignature)
-				: scope === 'TransactionData'
-					? await publicKey.verifyTransaction(bytes, serializedSignature)
-					: await publicKey.verify(bytes, serializedSignature);
+		let valid: boolean;
+		try {
+			valid =
+				scope === 'PersonalMessage'
+					? await publicKey.verifyPersonalMessage(bytes, serializedSignature)
+					: scope === 'TransactionData'
+						? await publicKey.verifyTransaction(bytes, serializedSignature)
+						: await publicKey.verify(bytes, serializedSignature);
+		} catch {
+			// The public key classes throw for some signatures that parse, such as an Ed25519 signature
+			// of the wrong length or a multisig whose bitmap selects a member that does not exist.
+			return invalid;
+		}
 		if (!valid) return invalid;
 		if (address && !publicKey.verifyAddress(address)) {
 			return { error: 'Signature is not valid for the provided address' };
