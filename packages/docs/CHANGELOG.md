@@ -1,5 +1,31 @@
 # @mysten/docs
 
+## 0.1.105
+
+### Patch Changes
+
+- Updated dependencies [060f2ad]
+- Updated dependencies [060f2ad]
+  - @mysten/sui@3.2.1
+  - @mysten/dapp-kit-core@2.0.7
+  - @mysten/deepbook-v3@3.5.1
+  - @mysten/enoki@2.0.7
+  - @mysten/enoki-connect@2.0.7
+  - @mysten/kiosk@2.0.7
+  - @mysten/payment-kit@0.3.7
+  - @mysten/seal@2.0.7
+  - @mysten/signers@2.0.8
+  - @mysten/aws-kms-signer@0.5.1
+  - @mysten/gcp-kms-signer@0.4.1
+  - @mysten/ledger-signer@0.3.7
+  - @mysten/webcrypto-signer@0.3.7
+  - @mysten/slush-wallet@2.0.7
+  - @mysten/suins@3.0.7
+  - @mysten/wallet-standard@0.23.1
+  - @mysten/walrus@2.0.7
+  - @mysten/zksend@2.0.7
+  - @mysten/dapp-kit-react@3.0.7
+
 ## 0.1.104
 
 ### Patch Changes

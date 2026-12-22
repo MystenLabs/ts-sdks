@@ -1,5 +1,7 @@
 # @mysten/dapp-kit-core
 
+## 2.0.7
+
 ## 2.0.6
 
 ### Patch Changes
