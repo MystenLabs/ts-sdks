@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { fromBase64 } from '@mysten/bcs';
+import { isBytes } from '@noble/hashes/utils.js';
 
 import type { PublicKey, SignatureFlag, SignatureScheme } from '../cryptography/index.js';
 import { parseSerializedSignature, SIGNATURE_FLAG_TO_SCHEME } from '../cryptography/index.js';
@@ -189,7 +190,9 @@ async function checkSignature(
 					: scope === 'TransactionData'
 						? await publicKey.verifyTransaction(bytes, serializedSignature)
 						: await publicKey.verify(bytes, serializedSignature);
-		} catch {
+		} catch (error) {
+			// An error for bytes of the wrong type is the caller's mistake, not an invalid signature.
+			if (!isBytes(bytes)) throw error;
 			// The public key classes throw for some signatures that parse, such as an Ed25519 signature
 			// of the wrong length or a multisig whose bitmap selects a member that does not exist.
 			return invalid;

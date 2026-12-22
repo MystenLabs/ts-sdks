@@ -1,7 +1,9 @@
 // Copyright (c) Mysten Labs, Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-import { toBase64 } from '@mysten/bcs';
+import { runInNewContext } from 'node:vm';
+
+import { fromBase64, toBase64 } from '@mysten/bcs';
 import { RpcError } from '@protobuf-ts/runtime-rpc';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -536,6 +538,72 @@ describe('offline verify helpers with a signature that parses and cannot be veri
 		await expect(
 			verifyTransactionSignature(transaction, signature, { offline: true }),
 		).rejects.toThrow('Signature is not valid for the provided Transaction');
+	});
+});
+
+describe('offline verify helpers with bytes that are not a Uint8Array', () => {
+	const keypair = new Ed25519Keypair();
+
+	async function signatures() {
+		return {
+			raw: toSerializedSignature({
+				signatureScheme: 'ED25519',
+				signature: await keypair.sign(message),
+				publicKey: keypair.getPublicKey(),
+			}),
+			personalMessage: (await keypair.signPersonalMessage(message)).signature,
+			transaction: (await keypair.signTransaction(transaction)).signature,
+		};
+	}
+
+	it.each<[string, unknown]>([
+		['a base64 string', toBase64(transaction)],
+		['undefined', undefined],
+		['null', null],
+		['a number', 5],
+		['an ArrayBuffer', Uint8Array.from(transaction).buffer],
+		['a DataView', new DataView(Uint8Array.from(transaction).buffer)],
+		['an object', {}],
+	])('throw a TypeError for %s', async (_, value) => {
+		const signature = await signatures();
+		const bytes = value as Uint8Array;
+
+		await expect(isValidSignature(bytes, signature.raw)).rejects.toThrow(TypeError);
+		await expect(verifySignature(bytes, signature.raw)).rejects.toThrow(TypeError);
+		await expect(
+			isValidTransactionSignature(bytes, signature.transaction, { offline: true }),
+		).rejects.toThrow(TypeError);
+		await expect(
+			verifyTransactionSignature(bytes, signature.transaction, { offline: true }),
+		).rejects.toThrow(TypeError);
+
+		// A string is a personal message, so the personal message helpers encode it.
+		if (typeof value !== 'string') {
+			await expect(
+				isValidPersonalMessageSignature(bytes, signature.personalMessage, { offline: true }),
+			).rejects.toThrow(TypeError);
+			await expect(
+				verifyPersonalMessageSignature(bytes, signature.personalMessage, { offline: true }),
+			).rejects.toThrow(TypeError);
+		}
+	});
+
+	it('treat a Uint8Array from another realm as bytes', async () => {
+		const { personalMessage } = await signatures();
+		const foreign: Uint8Array = runInNewContext(`new Uint8Array([${[...message]}])`);
+		expect(foreign instanceof Uint8Array).toBe(false);
+
+		expect(await isValidPersonalMessageSignature(foreign, personalMessage, { offline: true })).toBe(
+			true,
+		);
+
+		const oneByteShort = toBase64(fromBase64(personalMessage).slice(0, -1));
+		expect(await isValidPersonalMessageSignature(foreign, oneByteShort, { offline: true })).toBe(
+			false,
+		);
+		await expect(
+			verifyPersonalMessageSignature(foreign, oneByteShort, { offline: true }),
+		).rejects.toThrow('Signature is not valid for the provided message');
 	});
 });
 

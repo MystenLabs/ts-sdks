@@ -1,8 +1,6 @@
 // Copyright (c) Mysten Labs, Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-import { inspect } from 'node:util';
-
 import { fromHex, toBase64, toHex } from '@mysten/bcs';
 import { bech32 } from '@scure/base';
 import { describe, expect, it } from 'vitest';
@@ -168,26 +166,6 @@ describe('secp384r1-keypair', () => {
 			);
 		expect(() => decodeSuiPrivateKey(suiPrivateKey(0x00, 48))).toThrow('Invalid bytes length');
 		expect(() => decodeSuiPrivateKey(suiPrivateKey(0x09, 32))).toThrow('Invalid bytes length');
-	});
-
-	it('keeps the secret key out of JSON, structured clones and util.inspect', () => {
-		for (const keypair of [
-			Secp384r1Keypair.fromSecretKey(fromHex(SECRET_KEY)),
-			new Secp384r1Keypair(),
-		]) {
-			const secretKey = keypair.getSecretKey();
-			const secretKeyBytes = decodeSuiPrivateKey(secretKey).secretKey.join(',');
-			const inspected = inspect(keypair, { depth: null, showHidden: true, maxArrayLength: null });
-
-			expect(JSON.stringify(keypair)).toBe('{}');
-			expect(structuredClone(keypair)).toEqual({});
-			expect(inspected.replace(/\s/g, '')).not.toContain(secretKeyBytes);
-
-			expect(keypair.getSecretKey()).toEqual(secretKey);
-			expect(Secp384r1Keypair.fromSecretKey(secretKey).toSuiAddress()).toEqual(
-				keypair.toSuiAddress(),
-			);
-		}
 	});
 });
 

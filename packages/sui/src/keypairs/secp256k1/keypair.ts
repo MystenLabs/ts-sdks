@@ -25,7 +25,7 @@ export interface Secp256k1KeypairData {
  * An Secp256k1 Keypair used for signing transactions.
  */
 export class Secp256k1Keypair extends Keypair {
-	private keypair: Secp256k1KeypairData;
+	#keypair: Secp256k1KeypairData;
 
 	/**
 	 * Create a new keypair instance.
@@ -36,12 +36,12 @@ export class Secp256k1Keypair extends Keypair {
 	constructor(keypair?: Secp256k1KeypairData) {
 		super();
 		if (keypair) {
-			this.keypair = keypair;
+			this.#keypair = keypair;
 		} else {
 			const secretKey: Uint8Array = secp256k1.utils.randomSecretKey();
 			const publicKey: Uint8Array = secp256k1.getPublicKey(secretKey, true);
 
-			this.keypair = { publicKey, secretKey };
+			this.#keypair = { publicKey, secretKey };
 		}
 	}
 
@@ -114,20 +114,20 @@ export class Secp256k1Keypair extends Keypair {
 	 * The public key for this keypair
 	 */
 	getPublicKey(): PublicKey {
-		return new Secp256k1PublicKey(this.keypair.publicKey);
+		return new Secp256k1PublicKey(this.#keypair.publicKey);
 	}
 	/**
 	 * The Bech32 secret key string for this Secp256k1 keypair
 	 */
 	getSecretKey(): string {
-		return encodeSuiPrivateKey(this.keypair.secretKey, this.getKeyScheme());
+		return encodeSuiPrivateKey(this.#keypair.secretKey, this.getKeyScheme());
 	}
 
 	/**
 	 * Return the signature for the provided data.
 	 */
 	async sign(data: Uint8Array) {
-		return secp256k1.sign(data, this.keypair.secretKey, {
+		return secp256k1.sign(data, this.#keypair.secretKey, {
 			lowS: true,
 		}) as Uint8Array<ArrayBuffer>;
 	}
