@@ -5,9 +5,9 @@ import { toHex } from '@mysten/bcs';
 import { randomBytes } from '@noble/hashes/utils.js';
 import { base64urlnopad } from '@scure/base';
 
-import type { PublicKey } from '../cryptography/publickey.js';
+import type { PublicKey } from '../../cryptography/publickey.js';
 import { poseidonHash } from './poseidon.js';
-import { toPaddedBigEndianBytes } from './utils.js';
+import { toPaddedBigEndianBytes } from '../utils.js';
 
 export const NONCE_LENGTH = 27;
 

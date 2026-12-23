@@ -6,7 +6,7 @@ import { fromBase64, toBase64 } from '@mysten/bcs';
 import { bcs } from '../bcs/index.js';
 import { parseSerializedPasskeySignature } from '../keypairs/passkey/publickey.js';
 import type { ParsedMultiSigStruct } from '../multisig/publickey.js';
-import { parseSerializedZkLoginSignature } from '../zklogin/publickey.js';
+import { parseSerializedZkLoginSignature } from '../zklogin/v1/publickey.js';
 import { parseSerializedKeypairSignature } from './publickey.js';
 import type { PublicKey } from './publickey.js';
 import type { SignatureScheme } from './signature-scheme.js';

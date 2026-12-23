@@ -3,14 +3,14 @@
 
 import { describe, expect, test } from 'vitest';
 
-import { genAddressSeed, toZkLoginPublicIdentifier } from '../../../src/zklogin/index.js';
+import { genAddressSeed, toZkLoginPublicIdentifier } from '../../../../src/zklogin/index.js';
 import {
 	computeZkLoginAddressFromSeed,
 	jwtToAddress,
 	lengthChecks,
 	MAX_HEADER_LEN_B64,
 	MAX_PADDED_UNSIGNED_JWT_LEN,
-} from '../../../src/zklogin/address.js';
+} from '../../../../src/zklogin/v1/address.js';
 
 describe('zkLogin address', () => {
 	test('generates the correct address', () => {

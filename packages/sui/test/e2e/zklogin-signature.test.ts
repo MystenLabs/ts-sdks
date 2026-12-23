@@ -8,8 +8,8 @@ import { SuiGraphQLClient } from '../../src/graphql/index.js';
 import {
 	parseSerializedZkLoginSignature,
 	ZkLoginPublicIdentifier,
-} from '../../src/zklogin/publickey.js';
-import { getZkLoginSignature, parseZkLoginSignature } from '../../src/zklogin/signature.js';
+} from '../../src/zklogin/v1/publickey.js';
+import { getZkLoginSignature, parseZkLoginSignature } from '../../src/zklogin/v1/signature.js';
 import { execKeytool, setup } from './utils/setup.js';
 
 const DEFAULT_GRAPHQL_URL = import.meta.env.GRAPHQL_URL ?? 'http://127.0.0.1:9125/graphql';

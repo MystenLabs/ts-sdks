@@ -13,7 +13,7 @@ import { Secp256k1PublicKey } from '../keypairs/secp256k1/publickey.js';
 import { Secp256r1PublicKey } from '../keypairs/secp256r1/publickey.js';
 import { Secp384r1PublicKey } from '../keypairs/secp384r1/publickey.js';
 import { MultiSigPublicKey } from '../multisig/publickey.js';
-import { ZkLoginPublicIdentifier } from '../zklogin/publickey.js';
+import { ZkLoginPublicIdentifier } from '../zklogin/v1/publickey.js';
 import type { ClientWithCoreApi } from '../client/core.js';
 import { normalizeSuiAddress } from '../utils/sui-types.js';
 

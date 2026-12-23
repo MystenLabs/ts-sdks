@@ -16,7 +16,7 @@ import type { SignatureFlag, SignatureScheme } from '../cryptography/signature-s
 import { parseSerializedSignature } from '../cryptography/signature.js';
 import { normalizeSuiAddress } from '../utils/sui-types.js';
 import { publicKeyFromRawBytes } from '../verify/index.js';
-import { toZkLoginPublicIdentifier } from '../zklogin/publickey.js';
+import { toZkLoginPublicIdentifier } from '../zklogin/v1/publickey.js';
 import { MultiSigSigner } from './signer.js';
 import type { ClientWithCoreApi } from '../client/core.js';
 

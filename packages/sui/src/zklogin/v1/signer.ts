@@ -1,13 +1,13 @@
 // Copyright (c) Mysten Labs, Inc.
 // SPDX-License-Identifier: Apache-2.0
 
-import type { ClientWithCoreApi } from '../client/core.js';
-import type { IntentScope } from '../cryptography/intent.js';
-import type { SignatureWithBytes } from '../cryptography/keypair.js';
-import { Signer } from '../cryptography/keypair.js';
-import type { SignatureScheme } from '../cryptography/signature-scheme.js';
+import type { ClientWithCoreApi } from '../../client/core.js';
+import type { IntentScope } from '../../cryptography/intent.js';
+import type { SignatureWithBytes } from '../../cryptography/keypair.js';
+import { Signer } from '../../cryptography/keypair.js';
+import type { SignatureScheme } from '../../cryptography/signature-scheme.js';
 import type { ZkLoginSignatureInputs } from './bcs.js';
-import { extractClaimValue } from './jwt-utils.js';
+import { extractClaimValue } from '../jwt-utils.js';
 import { toZkLoginPublicIdentifier, ZkLoginPublicIdentifier } from './publickey.js';
 import { getZkLoginSignature } from './signature.js';
 

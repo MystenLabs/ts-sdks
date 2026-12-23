@@ -5,16 +5,16 @@ import { fromBase64, toBase64, toHex } from '@mysten/bcs';
 import { blake2b } from '@noble/hashes/blake2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 
-import { PublicKey } from '../cryptography/publickey.js';
-import type { PublicKeyInitData } from '../cryptography/publickey.js';
-import { SIGNATURE_SCHEME_TO_FLAG } from '../cryptography/signature-scheme.js';
-import { normalizeSuiAddress, SUI_ADDRESS_LENGTH } from '../utils/sui-types.js';
+import { PublicKey } from '../../cryptography/publickey.js';
+import type { PublicKeyInitData } from '../../cryptography/publickey.js';
+import { SIGNATURE_SCHEME_TO_FLAG } from '../../cryptography/signature-scheme.js';
+import { normalizeSuiAddress, SUI_ADDRESS_LENGTH } from '../../utils/sui-types.js';
 import type { ZkLoginSignatureInputs } from './bcs.js';
-import { extractClaimValue } from './jwt-utils.js';
+import { extractClaimValue } from '../jwt-utils.js';
 import { parseZkLoginSignature } from './signature.js';
-import { normalizeZkLoginIssuer, toBigEndianBytes, toPaddedBigEndianBytes } from './utils.js';
-import type { ClientWithCoreApi } from '../client/core.js';
-import type { SuiClientTypes } from '../client/types.js';
+import { normalizeZkLoginIssuer, toBigEndianBytes, toPaddedBigEndianBytes } from '../utils.js';
+import type { ClientWithCoreApi } from '../../client/core.js';
+import type { SuiClientTypes } from '../../client/types.js';
 
 /**
  * A zkLogin public identifier
