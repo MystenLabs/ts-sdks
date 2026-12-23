@@ -14,7 +14,7 @@ declare module 'vitest' {
 	}
 }
 
-const DEFAULT_SUI_TOOLS_TAG = '681aca4f69868d4eeca02221ced361b8288211e6';
+const DEFAULT_SUI_TOOLS_TAG = 'bc3281aa0eec3d0b0bffeccf3ad9d1163983bbb9';
 
 export default async function setup(project: TestProject) {
 	// The image must match the Docker host's architecture, which can differ from Node's.

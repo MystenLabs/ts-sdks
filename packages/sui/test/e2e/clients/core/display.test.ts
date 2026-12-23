@@ -185,15 +185,13 @@ describe('Core API - Display', () => {
 		);
 	});
 
-	describe('display v1 → v2 migration', () => {
+	// Display V1 can no longer be created on chain, so the v1 → v2 migration cannot be set up
+	// on localnet. This covers a type that gets its Display after the object was created.
+	describe('display registered after object creation', () => {
 		let migrationBearId = '';
-		let v1Display: {
-			output: Record<string, unknown> | null;
-			errors: Record<string, string> | null;
-		} | null = null;
 
 		beforeAll(async () => {
-			// Create a MigrationBear — has v1 Display set up in init, no v2 yet
+			// Create a MigrationBear — its type has no Display yet
 			const tx = new Transaction();
 			const [bear] = tx.moveCall({
 				target: `${testPackageId}::migration_bear::new`,
@@ -215,25 +213,16 @@ describe('Core API - Display', () => {
 			}
 			expect(migrationBearId).not.toBe('');
 
-			// Before migration: gRPC has no display (no v2 registry entry yet)
-			const { object: grpcBefore } = await toolbox.grpcClient.core.getObject({
-				objectId: migrationBearId,
-				include: { display: true },
-			});
-			expect(grpcBefore.display).toBeNull();
+			// Before registration: neither transport has a display (no registry entry yet)
+			for (const client of [toolbox.grpcClient, toolbox.graphqlClient]) {
+				const { object } = await client.core.getObject({
+					objectId: migrationBearId,
+					include: { display: true },
+				});
+				expect(object.display).toBeNull();
+			}
 
-			// Before migration: GraphQL returns display from v1
-			const { object: graphqlBefore } = await toolbox.graphqlClient.core.getObject({
-				objectId: migrationBearId,
-				include: { display: true },
-			});
-			v1Display = graphqlBefore.display;
-			expect(v1Display).not.toBeNull();
-			expect(v1Display!.output!['name']).toBe(BEAR_NAME);
-			expect(v1Display!.output!['description']).toBe('A bear for migration testing');
-			expect(v1Display!.errors).toBeNull();
-
-			// Migrate to v2: set up a DisplayRegistry entry for MigrationBear
+			// Set up a DisplayRegistry entry for MigrationBear
 			const publisherObjectId = toolbox.getPublisherObjectId('test_data');
 			const publisherKeypair = toolbox.getPublisherKeypair('test_data');
 			expect(publisherObjectId).toBeDefined();
@@ -285,18 +274,21 @@ describe('Core API - Display', () => {
 			expect(setupResult.$kind).toBe('Transaction');
 		});
 
-		it('all clients agree after v2 migration', async () => {
+		it('all clients agree after the display is registered', async () => {
 			await toolbox.expectAllClientsReturnSameData((client) =>
 				client.core.getObject({ objectId: migrationBearId, include: { display: true } }),
 			);
 		});
 
-		it('gRPC v2 display matches the pre-migration v1 display', async () => {
-			const { object } = await toolbox.grpcClient.core.getObject({
+		testWithAllClients('returns the registered display fields', async (client) => {
+			const { object } = await client.core.getObject({
 				objectId: migrationBearId,
 				include: { display: true },
 			});
-			expect(object.display).toEqual(v1Display);
+			expect(object.display).not.toBeNull();
+			expect(object.display!.output!['name']).toBe(BEAR_NAME);
+			expect(object.display!.output!['description']).toBe('A bear for migration testing');
+			expect(object.display!.errors).toBeNull();
 		});
 	});
 });
