@@ -9,6 +9,7 @@ export const SIGNATURE_SCHEME_TO_FLAG = {
 	ZkLogin: 0x05,
 	Passkey: 0x06,
 	MLDSA65: 0x07,
+	ZkLoginV2: 0x08,
 	Secp384r1: 0x09,
 } as const;
 
@@ -29,6 +30,7 @@ export const SIGNATURE_FLAG_TO_SCHEME = {
 	0x05: 'ZkLogin',
 	0x06: 'Passkey',
 	0x07: 'MLDSA65',
+	0x08: 'ZkLoginV2',
 	0x09: 'Secp384r1',
 } as const;
 
@@ -40,6 +42,7 @@ export type SignatureScheme =
 	| 'ZkLogin'
 	| 'Passkey'
 	| 'MLDSA65'
+	| 'ZkLoginV2'
 	| 'Secp384r1';
 
 export type SignatureFlag = keyof typeof SIGNATURE_FLAG_TO_SCHEME;

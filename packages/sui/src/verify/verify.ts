@@ -14,6 +14,7 @@ import { Secp256r1PublicKey } from '../keypairs/secp256r1/publickey.js';
 import { Secp384r1PublicKey } from '../keypairs/secp384r1/publickey.js';
 import { MultiSigPublicKey } from '../multisig/publickey.js';
 import { ZkLoginPublicIdentifier } from '../zklogin/v1/publickey.js';
+import { ZkLoginPublicIdentifierV2 } from '../zklogin/v2/publickey.js';
 import type { ClientWithCoreApi } from '../client/core.js';
 import { normalizeSuiAddress } from '../utils/sui-types.js';
 
@@ -294,6 +295,9 @@ export function publicKeyFromRawBytes(
 			break;
 		case 'ZkLogin':
 			publicKey = ZkLoginPublicIdentifier.fromBytes(bytes, { client, address });
+			break;
+		case 'ZkLoginV2':
+			publicKey = new ZkLoginPublicIdentifierV2(bytes, { client });
 			break;
 		case 'Passkey':
 			publicKey = new PasskeyPublicKey(bytes);

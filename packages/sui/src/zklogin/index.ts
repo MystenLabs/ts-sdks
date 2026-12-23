@@ -22,3 +22,7 @@ export { poseidonHash } from './v1/poseidon.js';
 export { generateNonce } from './v1/nonce.js';
 export { generateRandomness } from './utils.js';
 export { decodeJwt } from './jwt-utils.js';
+export { computeZkLoginAddressV2, genAddressSeedV2, jwtToAddressV2 } from './v2/address.js';
+export type { ComputeZkLoginAddressV2Options } from './v2/address.js';
+export { generateNonceV2 } from './v2/nonce.js';
+export { toZkLoginPublicIdentifierV2, ZkLoginPublicIdentifierV2 } from './v2/publickey.js';
