@@ -29,3 +29,5 @@ export { toZkLoginPublicIdentifierV2, ZkLoginPublicIdentifierV2 } from './v2/pub
 export { getZkLoginSignatureV2, parseZkLoginSignatureV2 } from './v2/signature.js';
 export type { ParsedZkLoginSignatureV2, ZkLoginSignatureV2Options } from './v2/signature.js';
 export type { ZkLoginInputsV2 } from './v2/bcs.js';
+export { ZkLoginSignerV2 } from './v2/signer.js';
+export type { ZkLoginSignerV2Options } from './v2/signer.js';
