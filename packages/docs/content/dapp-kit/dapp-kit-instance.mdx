@@ -84,6 +84,13 @@ This instance provides:
   wallet standard wallets.
 - **slushWalletConfig** (optional): Configuration for Slush wallet (set to `null` to disable the
   wallet)
+- **podsWalletConfig** (optional): Configuration for the Sui Pods wallet, which lets users connect a
+  multisig pod as their wallet (set to `null` to disable the wallet). Accepts `appName` (default:
+  the `<meta name="application-name">` tag, or `document.title`), `origin` (default:
+  `https://app.suipods.io`) and `apiUrl` (default: `https://api.suipods.io`). A pod can only sign
+  and execute: a transaction becomes a proposal, and `signAndExecuteTransaction` resolves once the
+  pod's signers approve and execute it. `signTransaction` and `signPersonalMessage` are not
+  supported
 
 ## Return value
 

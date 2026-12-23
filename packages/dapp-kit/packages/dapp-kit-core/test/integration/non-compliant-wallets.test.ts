@@ -48,6 +48,7 @@ function createTestDAppKit(initialize: () => TestWalletInitializeResult) {
 		},
 		walletInitializers: [{ id: 'Test Wallets', initialize }],
 		slushWalletConfig: null,
+		podsWalletConfig: null,
 	});
 }
 
