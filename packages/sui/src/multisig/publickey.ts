@@ -171,6 +171,9 @@ export class MultiSigPublicKey extends PublicKey {
 			{
 				pkMap: publicKeys.map(({ publicKey, weight }) => {
 					const scheme = SIGNATURE_FLAG_TO_SCHEME[publicKey.flag() as SignatureFlag];
+					if (scheme === 'ZkLoginV2') {
+						throw new Error('MultiSig does not support zkLogin v2 members');
+					}
 
 					return {
 						pubKey: { [scheme]: publicKey.toRawBytes() } as PublicKeyEnum,

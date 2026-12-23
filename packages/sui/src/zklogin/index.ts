@@ -26,3 +26,6 @@ export { computeZkLoginAddressV2, genAddressSeedV2, jwtToAddressV2 } from './v2/
 export type { ComputeZkLoginAddressV2Options } from './v2/address.js';
 export { generateNonceV2 } from './v2/nonce.js';
 export { toZkLoginPublicIdentifierV2, ZkLoginPublicIdentifierV2 } from './v2/publickey.js';
+export { getZkLoginSignatureV2, parseZkLoginSignatureV2 } from './v2/signature.js';
+export type { ParsedZkLoginSignatureV2, ZkLoginSignatureV2Options } from './v2/signature.js';
+export type { ZkLoginInputsV2 } from './v2/bcs.js';

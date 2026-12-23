@@ -177,6 +177,7 @@ async function checkSignature(
 	if (options.offline) {
 		if (
 			parsed.signatureScheme === 'ZkLogin' ||
+			parsed.signatureScheme === 'ZkLoginV2' ||
 			(parsed.signatureScheme === 'MultiSig' &&
 				parsed.multisig.sigs.some((sig) => 'ZkLogin' in sig))
 		) {
