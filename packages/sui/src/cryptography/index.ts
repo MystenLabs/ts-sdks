@@ -29,6 +29,7 @@ export {
 	type SignatureWithBytes,
 	Signer,
 	Keypair,
+	AccountSigner,
 	decodeSuiPrivateKey,
 	encodeSuiPrivateKey,
 } from './keypair.js';
