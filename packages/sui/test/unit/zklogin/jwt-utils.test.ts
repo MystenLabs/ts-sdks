@@ -4,7 +4,7 @@
 import { base64urlnopad } from '@scure/base';
 import { describe, expect, test } from 'vitest';
 
-import { decodeJwt, jwtToAddress } from '../../../src/zklogin/index.js';
+import { decodeJwt, jwtToAddress, jwtToAddressV2 } from '../../../src/zklogin/index.js';
 import { extractClaimValue } from '../../../src/zklogin/jwt-utils.js';
 
 function toJwt(payload: string) {
@@ -59,5 +59,6 @@ describe('decodeJwt', () => {
 
 		expect(() => decodeJwt(jwt)).toThrow(message);
 		expect(() => jwtToAddress(jwt, '1', false)).toThrow(message);
+		expect(() => jwtToAddressV2(jwt, '1', false)).toThrow(message);
 	});
 });

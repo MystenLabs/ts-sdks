@@ -7,6 +7,7 @@ import { bcs } from '../bcs/index.js';
 import { parseSerializedPasskeySignature } from '../keypairs/passkey/publickey.js';
 import type { ParsedMultiSigStruct } from '../multisig/publickey.js';
 import { parseSerializedZkLoginSignature } from '../zklogin/v1/publickey.js';
+import { parseSerializedZkLoginSignatureV2 } from '../zklogin/v2/signature.js';
 import { parseSerializedKeypairSignature } from './publickey.js';
 import type { PublicKey } from './publickey.js';
 import type { SignatureScheme } from './signature-scheme.js';
@@ -69,6 +70,8 @@ export function parseSerializedSignature(serializedSignature: string) {
 		}
 		case 'ZkLogin':
 			return parseSerializedZkLoginSignature(serializedSignature);
+		case 'ZkLoginV2':
+			return parseSerializedZkLoginSignatureV2(serializedSignature);
 		case 'ED25519':
 		case 'Secp256k1':
 		case 'Secp256r1':
