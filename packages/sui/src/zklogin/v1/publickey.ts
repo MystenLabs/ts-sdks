@@ -12,9 +12,13 @@ import { normalizeSuiAddress, SUI_ADDRESS_LENGTH } from '../../utils/sui-types.j
 import type { ZkLoginSignatureInputs } from './bcs.js';
 import { extractClaimValue } from '../jwt-utils.js';
 import { parseZkLoginSignature } from './signature.js';
-import { normalizeZkLoginIssuer, toBigEndianBytes, toPaddedBigEndianBytes } from '../utils.js';
+import {
+	normalizeZkLoginIssuer,
+	toBigEndianBytes,
+	toPaddedBigEndianBytes,
+	verifyOnNode,
+} from '../utils.js';
 import type { ClientWithCoreApi } from '../../client/core.js';
-import type { SuiClientTypes } from '../../client/types.js';
 
 /**
  * A zkLogin public identifier
@@ -234,18 +238,6 @@ function normalizeZkLoginPublicKeyBytes(bytes: Uint8Array, legacyAddress: boolea
 	data.set(bytes.slice(0, issByteLength), 0);
 	data.set(seedBytes, issByteLength);
 	return data;
-}
-
-async function verifyOnNode(
-	client: ClientWithCoreApi | undefined,
-	options: SuiClientTypes.VerifySignatureOptions,
-) {
-	if (!client) {
-		throw new Error('A Sui Client (gRPC or GraphQL) is required to verify zkLogin signatures');
-	}
-	// A public key checks its own signatures, not an account's alias set.
-	const { valid } = await client.core.verifySignature({ ...options, checkAddressAliases: false });
-	return valid;
 }
 
 export function parseSerializedZkLoginSignature(signature: Uint8Array | string) {

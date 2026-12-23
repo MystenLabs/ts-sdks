@@ -19,5 +19,6 @@ export { ZkLoginSigner } from './v1/signer.js';
 export type { ZkLoginSignerOptions } from './v1/signer.js';
 export type { ZkLoginSignatureInputs } from './v1/bcs.js';
 export { poseidonHash } from './v1/poseidon.js';
-export { generateNonce, generateRandomness } from './v1/nonce.js';
+export { generateNonce } from './v1/nonce.js';
+export { generateRandomness } from './utils.js';
 export { decodeJwt } from './jwt-utils.js';
