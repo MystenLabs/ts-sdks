@@ -57,7 +57,6 @@ export function toBigIntBE(bytes: Uint8Array) {
 }
 
 export function generateRandomness() {
-	// Once Node 20 enters LTS, we can just use crypto.getRandomValues(new Uint8Array(16)), but until then we use `randomBytes` to improve compatibility:
 	return String(toBigIntBE(randomBytes(16)));
 }
 
