@@ -44,6 +44,7 @@
 		"@mysten/kiosk": "workspace:*",
 		"@mysten/ledger-signer": "workspace:*",
 		"@mysten/payment-kit": "workspace:*",
+		"@mysten/pods-wallet": "workspace:*",
 		"@mysten/seal": "workspace:*",
 		"@mysten/signers": "workspace:*",
 		"@mysten/slush-wallet": "workspace:*",
