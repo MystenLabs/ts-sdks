@@ -64,7 +64,7 @@ function b64DecodeUnicode(str: string) {
 	);
 }
 
-function base64UrlDecode(str: string) {
+export function base64UrlDecode(str: string) {
 	let output = str.replace(/-/g, '+').replace(/_/g, '/');
 	switch (output.length % 4) {
 		case 0:

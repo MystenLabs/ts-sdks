@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { JwtPayload } from './jwt-decode.js';
-import { jwtDecode } from './jwt-decode.js';
+import { base64UrlDecode, jwtDecode } from './jwt-decode.js';
 import { normalizeZkLoginIssuer } from './utils.js';
 
 function base64UrlCharTo6Bits(base64UrlChar: string): number[] {
@@ -116,9 +116,18 @@ export function extractClaimValue<R>(claim: Claim, claimName: string): R {
 	return value;
 }
 
-// TODO: root cause of the claim-escaping bug — jwtDecode resolves JSON escapes, but the
-// circuit derives the address seed from raw JWT bytes, so escaped claim values decode
-// differently here than the circuit hashes. Real fix: parse claims over raw bytes.
+// The circuit hashes the raw bytes of `sub` and `aud`, so an escaped value gives a wrong address.
+function assertRawStringClaim(payload: string, name: string, value: string) {
+	const prefix = new RegExp(`"${name}"\\s*:\\s*"`, 'g');
+	for (const match of payload.matchAll(prefix)) {
+		if (payload.startsWith(`${value}"`, match.index + match[0].length)) {
+			return;
+		}
+	}
+	throw new Error(`zkLogin claim ${name} must be a JSON string without escapes`);
+}
+
+/** Decodes the payload of a JWT. Throws if zkLogin does not support its `sub` or `aud`. */
 export function decodeJwt(jwt: string): Omit<JwtPayload, 'iss' | 'aud' | 'sub'> & {
 	iss: string;
 	aud: string;
@@ -134,6 +143,10 @@ export function decodeJwt(jwt: string): Omit<JwtPayload, 'iss' | 'aud' | 'sub'> 
 	if (Array.isArray(aud)) {
 		throw new Error('Not supported aud. Aud is an array, string was expected.');
 	}
+
+	const payload = base64UrlDecode(jwt.split('.')[1]);
+	assertRawStringClaim(payload, 'sub', sub);
+	assertRawStringClaim(payload, 'aud', aud);
 
 	return {
 		...decodedJWT,
