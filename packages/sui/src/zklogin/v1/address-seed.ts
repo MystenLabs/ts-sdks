@@ -1,6 +1,7 @@
 // Copyright (c) Mysten Labs, Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+import { assertNoJsonEscape } from '../utils.js';
 import { poseidonHash } from './poseidon.js';
 
 const MAX_KEY_CLAIM_NAME_LENGTH = 32;
@@ -49,20 +50,6 @@ export function hashASCIIStrToField(str: string, maxSize: number) {
 	const chunkSize = PACK_WIDTH / 8;
 	const packed = chunkArray(strPadded, chunkSize).map((chunk) => bytesBEToBigInt(chunk));
 	return poseidonHash(packed);
-}
-
-// Reject claim inputs whose decoded form reveals a JSON escape ('"', '\', control char):
-// the circuit hashes raw JWT bytes, so an escaped value would derive a different address.
-function assertNoJsonEscape(value: string, label: string) {
-	for (let i = 0; i < value.length; i++) {
-		const c = value.charCodeAt(i);
-		if (c < 0x20 || c === 0x22 || c === 0x5c) {
-			throw new Error(
-				`zkLogin ${label} contains a JSON-escaped character (code ${c}); the circuit ` +
-					`hashes raw JWT bytes, so claim values with escapes are not supported`,
-			);
-		}
-	}
 }
 
 export function genAddressSeed(

@@ -14,7 +14,7 @@ import { getZkLoginSignature } from '../../src/zklogin/index.js';
 import {
 	parseSerializedZkLoginSignature,
 	toZkLoginPublicIdentifier,
-} from '../../src/zklogin/publickey.js';
+} from '../../src/zklogin/v1/publickey.js';
 import { DEFAULT_RECIPIENT, execKeytool, setup, setupWithFundedAddress } from './utils/setup.js';
 
 describe('MultiSig with zklogin signature', () => {

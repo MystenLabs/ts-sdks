@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { expect, test } from 'vitest';
 
-import { poseidonHash } from '../../../src/zklogin/index.js';
-import { BN254_FIELD_SIZE } from '../../../src/zklogin/poseidon.js';
+import { poseidonHash } from '../../../../src/zklogin/index.js';
+import { BN254_FIELD_SIZE } from '../../../../src/zklogin/v1/poseidon.js';
 
 const SUI_FRAMEWORK_TEST_VECTORS = [
 	{

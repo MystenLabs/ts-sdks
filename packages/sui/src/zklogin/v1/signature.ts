@@ -3,7 +3,7 @@
 
 import { fromBase64, toBase64 } from '@mysten/bcs';
 
-import { SIGNATURE_SCHEME_TO_FLAG } from '../cryptography/signature-scheme.js';
+import { SIGNATURE_SCHEME_TO_FLAG } from '../../cryptography/signature-scheme.js';
 import type { ZkLoginSignature } from './bcs.js';
 import { zkLoginSignature } from './bcs.js';
 

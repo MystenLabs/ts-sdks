@@ -20,7 +20,7 @@ import {
 import { Ed25519Keypair } from '../../../src/keypairs/ed25519/index.js';
 import { Secp384r1Keypair } from '../../../src/keypairs/secp384r1/index.js';
 import { MultiSigPublicKey } from '../../../src/multisig/index.js';
-import { parseSerializedZkLoginSignature } from '../../../src/zklogin/publickey.js';
+import { parseSerializedZkLoginSignature } from '../../../src/zklogin/v1/publickey.js';
 import {
 	isValidPersonalMessageSignature,
 	isValidSignature,

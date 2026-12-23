@@ -4,11 +4,11 @@
 import { blake2b } from '@noble/hashes/blake2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 
-import { SIGNATURE_SCHEME_TO_FLAG } from '../cryptography/signature-scheme.js';
-import { normalizeSuiAddress, SUI_ADDRESS_LENGTH } from '../utils/index.js';
+import { SIGNATURE_SCHEME_TO_FLAG } from '../../cryptography/signature-scheme.js';
+import { normalizeSuiAddress, SUI_ADDRESS_LENGTH } from '../../utils/index.js';
 import { genAddressSeed } from './address-seed.js';
-import { decodeJwt } from './jwt-utils.js';
-import { normalizeZkLoginIssuer, toBigEndianBytes, toPaddedBigEndianBytes } from './utils.js';
+import { decodeJwt, lengthChecks } from '../jwt-utils.js';
+import { normalizeZkLoginIssuer, toBigEndianBytes, toPaddedBigEndianBytes } from '../utils.js';
 
 export function computeZkLoginAddressFromSeed(
 	addressSeed: bigint,
@@ -39,33 +39,12 @@ export function computeZkLoginAddressFromSeed(
 export const MAX_HEADER_LEN_B64 = 279;
 export const MAX_PADDED_UNSIGNED_JWT_LEN = 64 * 30;
 
-export function lengthChecks(jwt: string) {
-	const [header, payload] = jwt.split('.');
-	/// Is the header small enough
-	if (header.length > MAX_HEADER_LEN_B64) {
-		throw new Error(`Header is too long`);
-	}
-
-	/// Is the combined length of (header, payload, SHA2 padding) small enough?
-	// unsigned_jwt = header + '.' + payload;
-	const L = (header.length + 1 + payload.length) * 8;
-	const K = (512 + 448 - ((L % 512) + 1)) % 512;
-
-	// The SHA2 padding is 1 followed by K zeros, followed by the length of the message
-	const padded_unsigned_jwt_len = (L + 1 + K + 64) / 8;
-
-	// The padded unsigned JWT must be less than the max_padded_unsigned_jwt_len
-	if (padded_unsigned_jwt_len > MAX_PADDED_UNSIGNED_JWT_LEN) {
-		throw new Error(`JWT is too long`);
-	}
-}
-
 export function jwtToAddress(jwt: string, userSalt: string | bigint, legacyAddress: boolean) {
 	// Explicitly check for people not using typescript and ignoring the major version migration guide
 	if (legacyAddress === undefined) {
 		throw new Error('legacyAddress parameter must be specified');
 	}
-	lengthChecks(jwt);
+	lengthChecks(jwt, MAX_HEADER_LEN_B64, MAX_PADDED_UNSIGNED_JWT_LEN);
 
 	const decodedJWT = decodeJwt(jwt);
 

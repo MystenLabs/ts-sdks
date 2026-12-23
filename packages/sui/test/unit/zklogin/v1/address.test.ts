@@ -3,14 +3,14 @@
 
 import { describe, expect, test } from 'vitest';
 
-import { genAddressSeed, toZkLoginPublicIdentifier } from '../../../src/zklogin/index.js';
+import { genAddressSeed, toZkLoginPublicIdentifier } from '../../../../src/zklogin/index.js';
 import {
 	computeZkLoginAddressFromSeed,
 	jwtToAddress,
-	lengthChecks,
 	MAX_HEADER_LEN_B64,
 	MAX_PADDED_UNSIGNED_JWT_LEN,
-} from '../../../src/zklogin/address.js';
+} from '../../../../src/zklogin/v1/address.js';
+import { lengthChecks } from '../../../../src/zklogin/jwt-utils.js';
 
 describe('zkLogin address', () => {
 	test('generates the correct address', () => {
@@ -91,13 +91,17 @@ describe('zkLogin address', () => {
 	test('lengthChecks: if header is too long, should throw an error', () => {
 		const header = 'a'.repeat(MAX_HEADER_LEN_B64 + 1);
 		const jwt = `${header}.`;
-		expect(() => lengthChecks(jwt)).toThrow(`Header is too long`);
+		expect(() => lengthChecks(jwt, MAX_HEADER_LEN_B64, MAX_PADDED_UNSIGNED_JWT_LEN)).toThrow(
+			`Header is too long`,
+		);
 	});
 
 	test('lengthChecks: if jwt is too long, should throw an error', () => {
 		// Note: It should also fail for lengths slightly smaller than MAX_PADDED_UNSIGNED_JWT_LEN due to the SHA2 padding.
 		const jwt = '.' + 'a'.repeat(MAX_PADDED_UNSIGNED_JWT_LEN);
-		expect(() => lengthChecks(jwt)).toThrow(`JWT is too long`);
+		expect(() => lengthChecks(jwt, MAX_HEADER_LEN_B64, MAX_PADDED_UNSIGNED_JWT_LEN)).toThrow(
+			`JWT is too long`,
+		);
 	});
 });
 

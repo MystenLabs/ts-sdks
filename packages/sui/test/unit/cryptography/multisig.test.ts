@@ -33,7 +33,7 @@ import {
 	parseSerializedZkLoginSignature,
 	toZkLoginPublicIdentifier,
 	ZkLoginPublicIdentifier,
-} from '../../../src/zklogin/publickey.js';
+} from '../../../src/zklogin/v1/publickey.js';
 import { MockPasskeySigner } from './test-utils.js';
 
 describe('Multisig scenarios', () => {

@@ -4,21 +4,21 @@
 import { bcs, fromBase64, toBase64 } from '@mysten/bcs';
 import { describe, expect, test, vi } from 'vitest';
 
-import { bcs as suiBcs } from '../../../src/bcs/index.js';
-import type { ClientWithCoreApi } from '../../../src/client/core.js';
-import type { IntentScope } from '../../../src/cryptography/intent.js';
-import type { SignatureWithBytes } from '../../../src/cryptography/keypair.js';
-import { Signer } from '../../../src/cryptography/keypair.js';
-import { Ed25519Keypair } from '../../../src/keypairs/ed25519/index.js';
-import { verifyTransactionSignature } from '../../../src/verify/index.js';
+import { bcs as suiBcs } from '../../../../src/bcs/index.js';
+import type { ClientWithCoreApi } from '../../../../src/client/core.js';
+import type { IntentScope } from '../../../../src/cryptography/intent.js';
+import type { SignatureWithBytes } from '../../../../src/cryptography/keypair.js';
+import { Signer } from '../../../../src/cryptography/keypair.js';
+import { Ed25519Keypair } from '../../../../src/keypairs/ed25519/index.js';
+import { verifyTransactionSignature } from '../../../../src/verify/index.js';
 import {
 	parseZkLoginSignature,
 	toZkLoginPublicIdentifier,
 	ZkLoginPublicIdentifier,
-} from '../../../src/zklogin/index.js';
-import { extractClaimValue } from '../../../src/zklogin/jwt-utils.js';
-import { parseSerializedZkLoginSignature } from '../../../src/zklogin/publickey.js';
-import { ZkLoginSigner } from '../../../src/zklogin/signer.js';
+} from '../../../../src/zklogin/index.js';
+import { extractClaimValue } from '../../../../src/zklogin/jwt-utils.js';
+import { parseSerializedZkLoginSignature } from '../../../../src/zklogin/v1/publickey.js';
+import { ZkLoginSigner } from '../../../../src/zklogin/v1/signer.js';
 
 // A real proof fixture: signing `anEphemeralSignature` with these inputs / maxEpoch produces `aSignature`.
 const aSignature =
